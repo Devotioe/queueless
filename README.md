@@ -160,6 +160,10 @@ CORS_ORIGINS=http://<computer's LAN IP>:5173 uvicorn app.main:app --reload --hos
 | GET | `/store/{id}/orders` | Store views pre-orders |
 | PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up) |
 
+## Suggestions
+
+1. Instead of asking users to report how many people are in line, ask them whether **the estimated wait was accurate**: how many minutes earlier or later than the estimate they actually got their food.
+
 ## TODO (later phases)
 
 - [ ] School Google account login (@nccu.edu.tw only), replacing the typed student ID

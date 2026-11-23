@@ -158,6 +158,10 @@ CORS_ORIGINS=http://<電腦的區網IP>:5173 uvicorn app.main:app --reload --hos
 | GET | `/store/{id}/orders` | 店家看預購訂單 |
 | PATCH | `/store/{id}/orders/{order_id}/status` | 更新訂單狀態（pending → preparing → ready → picked_up） |
 
+## Suggestions（建議）
+
+1. 與其讓使用者回報排隊人數，不如讓使用者回報**預估時間準不準**：實際比預估早或晚了幾分鐘。
+
 ## TODO（之後的階段）
 
 - [ ] 學校 Google 帳號登入（限 @nccu.edu.tw），用登入資訊取代手動輸入的學號
