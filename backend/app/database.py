@@ -1,0 +1,43 @@
+"""
+database.py —— 負責「連到資料庫」這件事。
+
+我們用 SQLite：它就是一個普通的檔案（queueless.db），不用另外安裝資料庫伺服器，
+非常適合學習和做 MVP（最小可行產品）。之後想換成 PostgreSQL，通常只要改 DATABASE_URL。
+"""
+
+import os
+from collections.abc import Generator
+
+from sqlmodel import Session, SQLModel, create_engine
+
+# 資料庫的位置。可以用環境變數 DATABASE_URL 覆蓋，沒設定就用目前資料夾下的 queueless.db。
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./queueless.db")
+
+# engine（引擎）是 SQLModel/SQLAlchemy 跟資料庫溝通的核心物件，整個程式只需要一個。
+# check_same_thread=False：SQLite 預設只允許建立連線的那個執行緒使用它，
+# 但 FastAPI 會在不同執行緒處理請求，所以要關掉這個檢查。
+engine = create_engine(
+    DATABASE_URL,
+    echo=False,  # 改成 True 可以在終端機看到每一句實際執行的 SQL，學習時很有用！
+    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
+)
+
+
+def create_db_and_tables() -> None:
+    """依照 models.py 裡定義的 class，在資料庫中建立還不存在的資料表。"""
+    # 一定要先 import models，SQLModel 才「知道」有哪些資料表要建立。
+    from app import models  # noqa: F401
+
+    SQLModel.metadata.create_all(engine)
+
+
+def get_session() -> Generator[Session, None, None]:
+    """
+    給 FastAPI 的「依賴注入（Dependency Injection）」用的函式。
+
+    每個 API 請求進來時，FastAPI 會呼叫它拿到一個 Session（資料庫工作階段），
+    請求處理完後，with 區塊結束，Session 會自動關閉。
+    在路由函式裡寫 `session: Session = Depends(get_session)` 就能拿到它。
+    """
+    with Session(engine) as session:
+        yield session

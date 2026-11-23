@@ -1,0 +1,47 @@
+/* 店家端樣式：主要在平板 / 電腦上使用，三欄看板；窄螢幕會變成上下排列 */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
+  background: #f3f4f6;
+  color: #1f2328;
+}
+.app { max-width: 1200px; margin: 0 auto; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 12px 20px; background: #24364d; color: white;
+}
+.topbar select { font: inherit; padding: 6px 10px; border-radius: 8px; }
+section { padding: 0 20px 24px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.toolbar h2 { margin: 0; }
+.open-btn { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 10px; border: 2px solid #9ca3af; background: #e5e7eb; cursor: pointer; }
+.open-btn.is-open { border-color: #1e6b52; background: #d1f2e0; }
+.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 800px) { .board { grid-template-columns: 1fr; } }
+.column { background: white; border-radius: 12px; padding: 12px; border-top: 6px solid #9ca3af; min-height: 200px; }
+.col-pending { border-top-color: #f0b400; }
+.col-preparing { border-top-color: #2f7fd8; }
+.col-ready { border-top-color: #1e6b52; }
+.column h3 { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.count { background: #e5e7eb; border-radius: 999px; padding: 0 10px; font-size: 0.9rem; }
+.order-card { border: 1px solid #e3e5e8; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.order-card ul { margin: 8px 0; padding-left: 18px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.action { font: inherit; font-weight: 600; border: none; border-radius: 8px; padding: 8px 12px; background: #24364d; color: white; cursor: pointer; }
+.muted { color: #6b7280; font-size: 0.9rem; }
+.small { margin-top: 12px; }
+.error { color: #c0392b; padding: 0 20px; }
+.hint { padding: 24px 20px; color: #6b7280; }
+
+/* ---- 店家手動設定擁擠度 ---- */
+.crowd-panel { background: white; border-radius: 12px; padding: 14px; margin-bottom: 16px; border-left: 8px solid #9ca3af; display: flex; flex-direction: column; gap: 10px; }
+.crowd-green { border-left-color: #22a565; }
+.crowd-yellow { border-left-color: #f0b400; }
+.crowd-red { border-left-color: #e0452f; }
+.crowd-now { font-size: 1.2rem; font-weight: 700; }
+.crowd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.crowd-actions input { width: 80px; font: inherit; padding: 6px; border: 1px solid #ccc; border-radius: 8px; }
+.preset { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #24364d; background: white; cursor: pointer; }
+.preset.clear { border-color: #9ca3af; color: #4b5563; }
+.section-title { margin: 8px 0; }

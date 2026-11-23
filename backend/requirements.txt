@@ -1,0 +1,4 @@
+# 後端需要的 Python 套件（用 pip install -r requirements.txt 安裝）
+fastapi==0.165.0        # Web 框架：幫我們把 Python 函式變成 HTTP API
+uvicorn[standard]==0.54.0  # 伺服器：真正負責「接收網路請求」並交給 FastAPI
+sqlmodel==0.0.50        # 資料庫工具：用 Python class 描述資料表（底層是 SQLAlchemy + Pydantic）

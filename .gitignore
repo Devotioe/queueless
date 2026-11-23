@@ -1,0 +1,23 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# 資料庫檔案（每個人自己用 seed.py 產生）
+*.db
+*.sqlite3
+
+# Node / 前端
+node_modules/
+dist/
+deno.lock
+
+# 環境變數（可能有密碼，不要上傳）
+.env
+.env.local
+
+# 系統 / 編輯器
+.DS_Store
+.vscode/
+.idea/
