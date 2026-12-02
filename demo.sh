@@ -76,10 +76,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# demo 期間讓回報 / 店家設定的有效時間拉長到 4 小時，簡報途中資料才不會過期變成「尚無資料」
-export QUEUELESS_REPORT_WINDOW_MINUTES=240
-export QUEUELESS_MANUAL_WAIT_MINUTES=240
-
 HOST_ARGS=()
 UVICORN_HOST=localhost
 if [ "$LAN" = 1 ]; then HOST_ARGS=(--host); UVICORN_HOST=0.0.0.0; fi
@@ -113,7 +109,8 @@ cat <<MSG
 
 ✅ Queueless demo 已啟動
    🎓 學生端  http://localhost:5173   （建議用瀏覽器開發者工具切成手機寬度，或直接用手機）
-   🏪 店家端  http://localhost:5174   （投影在另一個視窗 / 平板）
+   🏪 店家端  http://localhost:5174   （櫃台點餐 / 訂單看板，投影在另一個視窗 / 平板）
+   📣 叫號螢幕 http://localhost:5174/#calling （先在店家端選好店家）
    ⚙️  API 文件 http://localhost:8000/docs
 MSG
 [ -n "$LAN_IP" ] && echo "   📱 手機（同一個 Wi-Fi）學生端 http://$LAN_IP:5173　店家端 http://$LAN_IP:5174"
