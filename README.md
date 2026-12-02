@@ -8,11 +8,11 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - 🟢🟡🔴 Each shop's traffic light comes **only from that number queue**: unfinished orders × minutes per order (under 10 min green, 10–20 yellow, over 20 red). Students no longer report queue lengths
 - 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**, and gets a 🔔 when the food is ready
 - ⏱ After pickup, students say whether it felt **earlier or later than estimated, and by how many minutes** (早 5 / 早 2 / 準 / 晚 2 / 晚 5 or a custom value). This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
-- ⭐ Points: +5 per picked-up order that has a student ID, +3 for the early/late feedback (once per order). 15 points = NT$5 off
+- ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone.
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
-- 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese
+- 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with name + mobile number (not a student ID)
 
-> ⚠️ This is an MVP (minimum viable product) with **no login**: students type their student ID and stores pick themselves from a list.
+> ⚠️ This is an MVP (minimum viable product) with **no login**: students type their **name and Taiwan mobile number** (09xxxxxxxx) and stores pick themselves from a list. The store board shows the name and a masked number (e.g. 0912-***-678).
 > School Google account login comes later (see TODO below).
 > All shops, menus and orders in `seed.py` are **made-up sample data** for demos.
 
@@ -130,10 +130,10 @@ Open <http://localhost:5174> and pick a store in the top-right corner.
 
 ### Try the full flow
 
-1. Student app: open 「後門滷肉飯」 → add 滷肉飯 → enter a student ID → place the order → you get a pickup number, orders ahead and a ready time
+1. Student app: open 「後門滷肉飯」 → add 滷肉飯 → enter a name and mobile number (e.g. 陳小美 / 0912-345-678) → place the order → you get a pickup number, orders ahead and a ready time
 2. Store app (pick 「後門滷肉飯」 top right) → 「🧾 櫃台點餐」: tap a few items → create order → a big number appears for the walk-in customer (the next number after yours)
 3. 「📋 訂單看板」: online and counter orders are in one queue. Press 「開始製作」 → 「做好了（叫號）」 on the earlier orders; the student's "orders ahead" goes down
-4. Press 「做好了（叫號）」 on the student's order → the student sees 🔔; the number shows on 「📣 叫號螢幕」. Press 「已取餐」 → +5 points
+4. Press 「做好了（叫號）」 on the student's order → the student sees 🔔 and a 「我已取餐」 button; the number shows on 「📣 叫號螢幕」. Either the student or the store can press 「我已取餐 / 已取餐」 (whichever is first counts) → +5 points if a mobile number was given. The number then leaves the calling screen.
 5. On the student's order page, tap 晚 2 (or 早 2 / 準 …) → +3 points; the store sees updated accuracy stats
 6. Tap ⚙️ in either app to switch between 繁體中文 and English
 
@@ -163,16 +163,18 @@ Testing on a phone (same Wi-Fi): run `./demo.sh --lan` and open the URLs it prin
 | GET | `/stores/{id}` | Store details + numbers now being called |
 | GET | `/stores/{id}/menu` | Menu |
 | GET | `/stores/{id}/calling` | Calling screen data (preparing / ready numbers) |
-| POST | `/orders` | Student online order → pickup number, orders ahead, ETA |
+| POST | `/orders` | Student online order (name + mobile required) → pickup number, orders ahead, ETA |
 | GET | `/orders/{id}` | Order status (number, orders ahead, ETA, ready) |
+| POST | `/orders/{id}/pickup` | Student confirms pickup (store can also mark it picked up on the board) |
 | POST | `/orders/{id}/feedback` | After pickup: `{"delta_minutes": -2}` = 2 min earlier than estimated (once per order, +3 points) |
-| GET | `/students/{student_id}/points` | Point balance and history |
+| GET | `/customers/{phone}/points` | Point balance and history (keyed by mobile number) |
+| GET | `/customers/{phone}/orders` | That customer's recent orders |
 | GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |
 | PATCH | `/store/{id}/open` | Pause / resume ordering |
 | PATCH | `/store/{id}/prep` | Set minutes per order |
 | GET | `/store/{id}/orders` | Store order board (online + counter) |
-| POST | `/store/{id}/orders` | Counter order (student ID optional, for points) |
-| PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up; points on pickup) |
+| POST | `/store/{id}/orders` | Counter order (name and mobile both optional; points accrue if a mobile number is given) |
+| PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up). Pickup can also be confirmed by the student. Points go to the phone owner either way. |
 
 ## Suggestions
 
@@ -180,7 +182,7 @@ Testing on a phone (same Wi-Fi): run `./demo.sh --lan` and open the URLs it prin
 
 ## TODO (later phases)
 
-- [ ] School Google account login (@nccu.edu.tw only), replacing the typed student ID
+- [ ] School Google account login (@nccu.edu.tw only), replacing the typed name and mobile number
 - [ ] Store account login, each store manages only its own stall
 - [ ] Point redemption flow (deducting points)
 - [ ] Map (the backend already stores each stall's `latitude` / `longitude`)
