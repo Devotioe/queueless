@@ -14,9 +14,17 @@ export default function App() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    getStores()
-      .then(setStores)
-      .catch((e: Error) => setError(e.message))
+    // 每 5 秒更新一次店家資料：學生剛回報 / 預購後，「學生看到：約 N 分鐘」才會跟著變
+    const load = () =>
+      getStores()
+        .then((data) => {
+          setStores(data)
+          setError('')
+        })
+        .catch((e: Error) => setError(e.message))
+    load()
+    const timer = setInterval(load, 5_000)
+    return () => clearInterval(timer)
   }, [])
 
   const selectStore = (id: number | null) => {

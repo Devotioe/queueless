@@ -28,7 +28,7 @@ export default function StoreDetailPage({ storeId, studentId, onStudentIdChange,
 
   useEffect(() => {
     load()
-    const timer = setInterval(load, 15_000)
+    const timer = setInterval(load, 5_000)
     return () => clearInterval(timer)
   }, [load])
 
@@ -46,8 +46,13 @@ export default function StoreDetailPage({ storeId, studentId, onStudentIdChange,
             {store.tags.length > 0 && `・${store.tags.join('、')}`}
           </p>
 
-          <div className={`card status-card status-${store.is_open ? store.crowd_level : 'closed'}`}>
-            {store.is_open ? (
+          <div className={`card status-card status-${store.is_open ? (store.wait_source === 'none' ? 'unknown' : store.crowd_level) : 'closed'}`}>
+            {store.is_open && store.wait_source === 'none' ? (
+              <>
+                <div className="big">尚無資料</div>
+                <div>還沒有人回報，你可以當第一個！</div>
+              </>
+            ) : store.is_open ? (
               <>
                 <div className="big">約 {store.estimated_wait_minutes} 分鐘</div>
                 <div>
@@ -63,8 +68,8 @@ export default function StoreDetailPage({ storeId, studentId, onStudentIdChange,
           <ReportForm storeId={store.id} studentId={studentId} onStudentIdChange={onStudentIdChange} onReported={load} />
 
           <div className="card">
-            <h3>最近 30 分鐘的回報</h3>
-            {store.recent_reports.length === 0 && <p className="muted">還沒有人回報，當第一個吧！</p>}
+            <h3>同學最近的回報</h3>
+            {store.recent_reports.length === 0 && <p className="muted">還沒有人回報，當第一個吧！（上面的表單，10 秒就好）</p>}
             <ul className="reports">
               {store.recent_reports.map((r) => (
                 <li key={r.id} className="row">

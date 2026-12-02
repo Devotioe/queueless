@@ -27,10 +27,10 @@ export default function CrowdControl({ store, onStoreChange }: Props) {
     <div className={`crowd-panel crowd-${store.crowd_level}`}>
       <div>
         <div className="crowd-now">
-          學生看到：約 {store.estimated_wait_minutes} 分鐘・{CROWD_LABEL[store.crowd_level]}
+          學生看到：{store.wait_source === 'none' ? '尚無資料' : `約 ${store.estimated_wait_minutes} 分鐘・${CROWD_LABEL[store.crowd_level]}`}
         </div>
         <div className="muted">
-          來源：{SOURCE_LABEL[store.wait_source]}・最近 30 分鐘 {store.recent_report_count} 筆學生回報
+          來源：{SOURCE_LABEL[store.wait_source]}・近期 {store.recent_report_count} 筆學生回報
         </div>
       </div>
       <div className="crowd-actions">
