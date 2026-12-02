@@ -21,3 +21,6 @@ deno.lock
 .DS_Store
 .vscode/
 .idea/
+
+# demo.sh 的 log
+.demo-logs/
