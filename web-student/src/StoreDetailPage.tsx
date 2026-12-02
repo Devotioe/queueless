@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import ReportForm from './ReportForm'
-import PreorderSection from './PreorderSection'
-import { CROWD_LABEL, getStore, minutesAgo, SOURCE_LABEL, type StoreDetail } from './api'
+import OrderSection from './OrderSection'
+import { formatNumber, getStore, type Order, type StoreDetail } from './api'
+import { useI18n } from './i18n'
 
 interface Props {
   storeId: number
   studentId: string
   onStudentIdChange: (id: string) => void
   onBack: () => void
-  onOrdered: (orderId: number) => void
+  onOrdered: (order: Order) => void
 }
 
 export default function StoreDetailPage({ storeId, studentId, onStudentIdChange, onBack, onOrdered }: Props) {
+  const { t, tError } = useI18n()
   const [store, setStore] = useState<StoreDetail | null>(null)
   const [error, setError] = useState('')
 
@@ -35,9 +36,9 @@ export default function StoreDetailPage({ storeId, studentId, onStudentIdChange,
   return (
     <section>
       <button className="link" onClick={onBack}>
-        ← 回店家列表
+        {t('back')}
       </button>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{tError(error)}</p>}
       {store && (
         <>
           <h2>{store.name}</h2>
@@ -46,46 +47,40 @@ export default function StoreDetailPage({ storeId, studentId, onStudentIdChange,
             {store.tags.length > 0 && `・${store.tags.join('、')}`}
           </p>
 
-          <div className={`card status-card status-${store.is_open ? (store.wait_source === 'none' ? 'unknown' : store.crowd_level) : 'closed'}`}>
-            {store.is_open && store.wait_source === 'none' ? (
+          <div className={`card status-card status-${store.is_open ? store.crowd_level : 'closed'}`}>
+            {store.is_open ? (
               <>
-                <div className="big">尚無資料</div>
-                <div>還沒有人回報，你可以當第一個！</div>
-              </>
-            ) : store.is_open ? (
-              <>
-                <div className="big">約 {store.estimated_wait_minutes} 分鐘</div>
+                <div className="big">
+                  {store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMinutes', { n: store.estimated_wait_minutes })}
+                </div>
                 <div>
-                  {CROWD_LABEL[store.crowd_level]}・{SOURCE_LABEL[store.wait_source]}
-                  {store.pending_order_count > 0 && `・${store.pending_order_count} 張預購單製作中`}
+                  {t(`crowd.${store.crowd_level}`)}・
+                  {store.active_order_count > 0
+                    ? t('ordersInQueue', { n: store.active_order_count })
+                    : t('queueEmpty')}
                 </div>
               </>
             ) : (
-              <div className="big">休息中</div>
+              <div className="big">{t('closed')}</div>
             )}
           </div>
 
-          <ReportForm storeId={store.id} studentId={studentId} onStudentIdChange={onStudentIdChange} onReported={load} />
-
-          <div className="card">
-            <h3>同學最近的回報</h3>
-            {store.recent_reports.length === 0 && <p className="muted">還沒有人回報，當第一個吧！（上面的表單，10 秒就好）</p>}
-            <ul className="reports">
-              {store.recent_reports.map((r) => (
-                <li key={r.id} className="row">
-                  <span>
-                    {r.queue_length !== null && `排 ${r.queue_length} 人`}
-                    {r.queue_length !== null && r.wait_minutes !== null && '・'}
-                    {r.wait_minutes !== null && `等 ${r.wait_minutes} 分`}
-                    {r.ticket_number && `・號碼 ${r.ticket_number}`}
+          <div className="card calling-strip">
+            {store.now_calling.length > 0 ? (
+              <>
+                <span>{t('nowCalling')}</span>
+                {store.now_calling.map((n) => (
+                  <span key={n} className="num-chip">
+                    {formatNumber(n)}
                   </span>
-                  <span className="muted">{minutesAgo(r.created_at)}</span>
-                </li>
-              ))}
-            </ul>
+                ))}
+              </>
+            ) : (
+              <span className="muted">{t('nowCallingNone')}</span>
+            )}
           </div>
 
-          <PreorderSection store={store} studentId={studentId} onStudentIdChange={onStudentIdChange} onOrdered={onOrdered} />
+          <OrderSection store={store} studentId={studentId} onStudentIdChange={onStudentIdChange} onOrdered={onOrdered} />
         </>
       )}
     </section>

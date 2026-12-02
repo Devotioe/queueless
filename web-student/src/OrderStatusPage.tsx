@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { formatTime, getOrder, STATUS_LABEL, type Order, type OrderStatus } from './api'
+import { useCallback, useEffect, useState } from 'react'
+import { formatNumber, formatTime, getOrder, sendFeedback, type Order, type OrderStatus } from './api'
+import { useI18n } from './i18n'
 
 interface Props {
   orderId: number
@@ -7,62 +8,154 @@ interface Props {
 }
 
 const STEPS: OrderStatus[] = ['pending', 'preparing', 'ready', 'picked_up']
+// 取餐後回饋的快速按鈕：負數 = 比預估早，正數 = 比預估晚
+const QUICK = [-5, -2, 0, 2, 5]
+const POINTS_PER_FEEDBACK = 3 // 跟後端 config.POINTS_PER_FEEDBACK 一樣，只是顯示用
 
 export default function OrderStatusPage({ orderId, onBack }: Props) {
+  const { t, tError, lang } = useI18n()
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState('')
+  const [custom, setCustom] = useState('')
+  const [thanks, setThanks] = useState('')
+  const [sending, setSending] = useState(false)
 
-  useEffect(() => {
-    // 「輪詢（polling）」：每 5 秒問一次後端「我的餐好了沒？」
-    // 進階一點可以改用 WebSocket 讓後端主動通知，但輪詢最簡單。
-    const load = () =>
+  const load = useCallback(
+    () =>
       getOrder(orderId)
         .then((data) => {
           setOrder(data)
           setError('')
         })
-        .catch((e: Error) => setError(e.message))
+        .catch((e: Error) => setError(e.message)),
+    [orderId],
+  )
+
+  useEffect(() => {
+    // 「輪詢（polling）」：每 5 秒問一次後端「我的餐好了沒？」
+    // 進階一點可以改用 WebSocket 讓後端主動通知，但輪詢最簡單。
     load()
     const timer = setInterval(load, 5_000)
     return () => clearInterval(timer)
-  }, [orderId])
+  }, [load])
 
   // 餐點做好時，把分頁標題改掉，切到別的分頁也看得到
   useEffect(() => {
-    document.title = order?.status === 'ready' ? '🔔 可以取餐了！' : 'Queueless 學生點餐'
-  }, [order?.status])
+    document.title = order?.status === 'ready' ? t('readyTitle') : t('appTitle')
+  }, [order?.status, t])
+
+  const describe = (d: number) =>
+    d < 0 ? t('feedbackEarly', { n: -d }) : d > 0 ? t('feedbackLate', { n: d }) : t('feedbackOnTime')
+
+  const submitFeedback = async (delta: number) => {
+    setSending(true)
+    setError('')
+    try {
+      const result = await sendFeedback(orderId, delta)
+      setOrder(result.order)
+      setThanks(t('feedbackThanks') + (result.points_awarded ? ` +${result.points_awarded}` : ''))
+      setCustom('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const active = order && (order.status === 'pending' || order.status === 'preparing')
 
   return (
     <section>
       <button className="link" onClick={onBack}>
-        ← 回店家列表
+        {t('back')}
       </button>
-      <h2>訂單 #{orderId}</h2>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{tError(error)}</p>}
       {order && (
         <>
-          {order.status === 'ready' && <div className="ready-banner">🔔 餐點好了！請到 {order.store_name} 取餐</div>}
+          <div className={`card number-card number-${order.status}`}>
+            <div className="muted">{t('yourNumber')}</div>
+            <div className="pickup-number">{formatNumber(order.pickup_number)}</div>
+            <div>
+              <strong>{order.store_name}</strong>・{t(`status.${order.status}`)}
+            </div>
+          </div>
+
+          {order.status === 'ready' && (
+            <div className="ready-banner">
+              {t('readyBanner', { store: order.store_name, num: formatNumber(order.pickup_number) })}
+            </div>
+          )}
 
           <ol className="steps">
             {STEPS.map((step) => (
               <li key={step} className={STEPS.indexOf(step) <= STEPS.indexOf(order.status) ? 'done' : ''}>
-                {STATUS_LABEL[step]}
+                {t(`status.${step}`)}
               </li>
             ))}
           </ol>
 
-          {(order.status === 'pending' || order.status === 'preparing') && (
-            <p>
-              前面還有 <strong>{order.orders_ahead}</strong> 單，預估再等 <strong>{order.estimated_wait_minutes}</strong> 分鐘
-            </p>
+          {active && (
+            <div className="card eta-card">
+              <div className="eta-ahead">{t('aheadLine', { n: order.orders_ahead })}</div>
+              {order.estimated_ready_at && (
+                <div>{t('etaLine', { time: formatTime(order.estimated_ready_at, lang), n: order.estimated_wait_minutes })}</div>
+              )}
+            </div>
+          )}
+
+          {order.status === 'picked_up' && (
+            <div className="card feedback-card">
+              {order.can_give_feedback ? (
+                <>
+                  <h3>{t('feedbackTitle')}</h3>
+                  {order.initial_estimated_ready_at && (
+                    <p className="muted small">
+                      {t('firstEstimate', {
+                        time: formatTime(order.initial_estimated_ready_at, lang),
+                        n: order.initial_wait_minutes,
+                      })}
+                    </p>
+                  )}
+                  <div className="quick-row">
+                    {QUICK.map((d) => (
+                      <button key={d} className={`quick ${d === 0 ? 'quick-on' : ''}`} disabled={sending} onClick={() => submitFeedback(d)}>
+                        {d === 0 ? t('onTime') : d < 0 ? t('early', { n: -d }) : t('late', { n: d })}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="custom-row">
+                    <input
+                      type="number"
+                      min={-60}
+                      max={60}
+                      value={custom}
+                      onChange={(e) => setCustom(e.target.value)}
+                      placeholder={t('custom')}
+                    />
+                    <button className="quick" disabled={custom === '' || sending} onClick={() => submitFeedback(Number(custom))}>
+                      {t('send')}
+                    </button>
+                  </div>
+                  <p className="muted small">{t('feedbackHint', { n: POINTS_PER_FEEDBACK })}</p>
+                </>
+              ) : (
+                <>
+                  {thanks && <p className="success">{thanks}</p>}
+                  {order.feedback_delta_minutes !== null && (
+                    <p>{t('feedbackGiven', { what: describe(order.feedback_delta_minutes) })}</p>
+                  )}
+                </>
+              )}
+              {order.points_awarded > 0 && <p className="success">{t('pointsEarned', { n: order.points_awarded })}</p>}
+            </div>
           )}
 
           <div className="card">
             <div className="row">
-              <strong>{order.store_name}</strong>
-              <span className="muted">{formatTime(order.created_at)} 下單</span>
+              <strong>{t('orderTitle', { id: order.id })}</strong>
+              <span className="muted">{t('orderedAt', { time: formatTime(order.created_at, lang) })}</span>
             </div>
-            <div className="muted">取餐學號：{order.student_id}</div>
+            {order.student_id && <div className="muted">{t('pickupId', { id: order.student_id })}</div>}
             <ul className="items">
               {order.items.map((item) => (
                 <li key={item.menu_item_id} className="row">
@@ -74,11 +167,11 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
               ))}
             </ul>
             <div className="row">
-              <strong>合計</strong>
+              <strong>{t('total')}</strong>
               <strong>${order.total_price}</strong>
             </div>
           </div>
-          <p className="muted small">此頁每 5 秒自動更新</p>
+          <p className="muted small">{t('autoRefresh')}</p>
         </>
       )}
     </section>

@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
-import { CROWD_LABEL, getCategories, getStores, minutesAgo, SOURCE_LABEL, type CrowdLevel, type Store } from './api'
+import { formatNumber, getCategories, getStores, type CrowdLevel, type Store } from './api'
+import { useI18n } from './i18n'
+import type { MyOrder } from './App'
 
 interface Props {
-  myOrders: number[]
+  myOrders: MyOrder[]
   onSelectStore: (storeId: number) => void
   onSelectOrder: (orderId: number) => void
 }
 
 export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Props) {
+  const { t, tError } = useI18n()
   const [stores, setStores] = useState<Store[]>([])
   const [categories, setCategories] = useState<string[]>([])
   const [error, setError] = useState('')
@@ -24,7 +27,7 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
   }, [])
 
   useEffect(() => {
-    // 條件一改就重新查詢；另外每 5 秒自動更新，讓擁擠程度保持最新
+    // 條件一改就重新查詢；另外每 5 秒自動更新，讓等待時間保持最新
     const load = () =>
       getStores({ q, category, crowd, max_wait: maxWait })
         .then((data) => {
@@ -45,28 +48,29 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
     <section>
       {myOrders.length > 0 && (
         <div className="card">
-          <h3>我的預購單</h3>
+          <h3>{t('myOrders')}</h3>
           <div className="chips">
-            {myOrders.map((id) => (
-              <button key={id} className="chip" onClick={() => onSelectOrder(id)}>
-                #{id}
+            {myOrders.map((o) => (
+              <button key={o.id} className="chip" onClick={() => onSelectOrder(o.id)}>
+                {o.store} {formatNumber(o.number)}
               </button>
             ))}
           </div>
         </div>
       )}
 
-      <h2>現在哪裡人少？</h2>
+      <h2>{t('whereLess')}</h2>
       <p className="legend muted">
-        <span><i className="dot dot-green" /> 少於 10 分</span>
-        <span><i className="dot dot-yellow" /> 10–20 分</span>
-        <span><i className="dot dot-red" /> 超過 20 分</span>
+        <span><i className="dot dot-green" /> {t('legendGreen')}</span>
+        <span><i className="dot dot-yellow" /> {t('legendYellow')}</span>
+        <span><i className="dot dot-red" /> {t('legendRed')}</span>
       </p>
+      <p className="muted small explain">{t('queueExplain')}</p>
       <div className="filters">
-        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 搜尋店名、類別、建築…" />
+        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} />
         <div className="filter-row">
           <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">全部類別</option>
+            <option value="">{t('allCategories')}</option>
             {categories.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -74,52 +78,49 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
             ))}
           </select>
           <select value={crowd} onChange={(e) => setCrowd(e.target.value as CrowdLevel | '')}>
-            <option value="">全部擁擠度</option>
-            <option value="green">🟢 人少</option>
-            <option value="yellow">🟡 普通</option>
-            <option value="red">🔴 很擠</option>
+            <option value="">{t('allCrowd')}</option>
+            <option value="green">{t('crowdGreen')}</option>
+            <option value="yellow">{t('crowdYellow')}</option>
+            <option value="red">{t('crowdRed')}</option>
           </select>
           <select value={maxWait} onChange={(e) => setMaxWait(e.target.value ? Number(e.target.value) : '')}>
-            <option value="">不限等待</option>
-            <option value="5">≤ 5 分</option>
-            <option value="10">≤ 10 分</option>
-            <option value="20">≤ 20 分</option>
+            <option value="">{t('anyWait')}</option>
+            {[5, 10, 20].map((n) => (
+              <option key={n} value={n}>
+                {t('maxWait', { n })}
+              </option>
+            ))}
           </select>
         </div>
       </div>
 
-      {loading && <p className="muted">載入中…</p>}
-      {error && <p className="error">無法連到後端：{error}</p>}
-      {!loading && !error && stores.length === 0 && <p className="muted">沒有符合條件的店家</p>}
+      {loading && <p className="muted">{t('loading')}</p>}
+      {error && <p className="error">{t('backendError', { msg: tError(error) })}</p>}
+      {!loading && !error && stores.length === 0 && <p className="muted">{t('noMatch')}</p>}
 
       {stores.map((store) => (
         <button key={store.id} className="card store-card" onClick={() => onSelectStore(store.id)}>
           <div className="row">
             <div className="name-line">
-              <span className={`dot dot-${store.is_open ? (store.wait_source === 'none' ? 'unknown' : store.crowd_level) : 'closed'}`} />
+              <span className={`dot dot-${store.is_open ? store.crowd_level : 'closed'}`} />
               <strong>{store.name}</strong>
               <span className="tag">{store.category}</span>
             </div>
             {store.is_open ? (
-              store.wait_source === 'none' ? (
-                <span className="wait wait-none">尚無資料</span>
-              ) : (
-                <span className={`wait wait-${store.crowd_level}`}>約 {store.estimated_wait_minutes} 分</span>
-              )
+              <span className={`wait wait-${store.crowd_level}`}>
+                {store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: store.estimated_wait_minutes })}
+              </span>
             ) : (
-              <span className="badge closed">休息中</span>
+              <span className="badge closed">{t('closed')}</span>
             )}
           </div>
           <div className="muted">📍 {store.building}</div>
-          {store.is_open && store.wait_source === 'none' && (
-            <div className="muted small">還沒有人回報，點進來當第一個回報的人 ➜</div>
-          )}
-          {store.is_open && store.wait_source !== 'none' && (
+          {store.is_open && (
             <div className="muted small">
-              {CROWD_LABEL[store.crowd_level]}・{SOURCE_LABEL[store.wait_source]}
-              {store.recent_report_count > 0 && `（${store.recent_report_count} 筆回報`}
-              {store.last_report_at && store.recent_report_count > 0 && `，最新 ${minutesAgo(store.last_report_at)}`}
-              {store.recent_report_count > 0 && '）'}
+              {t(`crowd.${store.crowd_level}`)}・
+              {store.active_order_count > 0
+                ? t('queueLine', { n: store.active_order_count, m: store.prep_minutes })
+                : t('queueEmpty')}
             </div>
           )}
         </button>
