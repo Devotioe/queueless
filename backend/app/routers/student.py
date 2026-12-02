@@ -89,6 +89,9 @@ def list_stores(
         ]
     if category:
         results = [s for s in results if s.category == category]
+    if crowd or max_wait is not None:
+        # 休息中、或還沒有任何資料的店，等待時間 0 分是假的，不應該出現在「人少 / 等待 ≤ N 分」的結果裡
+        results = [s for s in results if s.is_open and s.wait_source != "none"]
     if crowd:
         results = [s for s in results if s.crowd_level == crowd]
     if max_wait is not None:
