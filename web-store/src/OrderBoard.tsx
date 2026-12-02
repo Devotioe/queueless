@@ -1,33 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
-import CrowdControl from './CrowdControl'
 import {
+  formatNumber,
   formatTime,
   getStoreOrders,
   NEXT_STATUS,
-  setStoreOpen,
-  STATUS_LABEL,
   updateOrderStatus,
   type Order,
   type OrderStatus,
-  type Store,
+  type StoreAdmin,
 } from './api'
+import { useI18n } from './i18n'
 
 interface Props {
-  store: Store
-  onStoreChange: (store: Store) => void
+  store: StoreAdmin
+  onChanged: () => void
 }
 
-// 看板的三個欄位（已取餐的訂單不顯示）
+// 看板的三個欄位（已取餐的訂單不顯示）。線上和櫃台的訂單混在同一個佇列，先下單的在上面。
 const COLUMNS: OrderStatus[] = ['pending', 'preparing', 'ready']
 
-// 按鈕上的文字：按下去會把訂單推到下一個狀態
-const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
-  pending: '開始製作',
-  preparing: '做好了',
-  ready: '已取餐',
-}
-
-export default function OrderBoard({ store, onStoreChange }: Props) {
+export default function OrderBoard({ store, onChanged }: Props) {
+  const { t, tError, lang } = useI18n()
   const [orders, setOrders] = useState<Order[]>([])
   const [error, setError] = useState('')
 
@@ -55,49 +48,35 @@ export default function OrderBoard({ store, onStoreChange }: Props) {
     try {
       await updateOrderStatus(store.id, order.id, next)
       await load()
+      onChanged()
     } catch (e) {
       setError((e as Error).message)
-    }
-  }
-
-  const toggleOpen = async () => {
-    try {
-      onStoreChange(await setStoreOpen(store.id, !store.is_open))
-    } catch (e) {
-      setError((e as Error).message)
+      load()
     }
   }
 
   return (
     <section>
-      <div className="toolbar">
-        <div>
-          <h2>{store.name}</h2>
-          <span className="muted">📍 {store.building}</span>
-        </div>
-        <button className={store.is_open ? 'open-btn is-open' : 'open-btn'} onClick={toggleOpen}>
-          {store.is_open ? '🟢 接單中（點擊暫停）' : '⏸ 暫停接單（點擊開始）'}
-        </button>
-      </div>
-      {error && <p className="error">{error}</p>}
-
-      <CrowdControl store={store} onStoreChange={onStoreChange} />
-
-      <h3 className="section-title">預購訂單</h3>
+      <h3 className="section-title">{t('boardTitle')}</h3>
+      {error && <p className="error">{tError(error)}</p>}
       <div className="board">
         {COLUMNS.map((status) => {
           const list = orders.filter((o) => o.status === status)
           return (
             <div key={status} className={`column col-${status}`}>
               <h3>
-                {STATUS_LABEL[status]} <span className="count">{list.length}</span>
+                {t(`status.${status}`)} <span className="count">{list.length}</span>
               </h3>
-              {list.length === 0 && <p className="muted">沒有訂單</p>}
+              {list.length === 0 && <p className="muted">{t('noOrders')}</p>}
               {list.map((order) => (
                 <div key={order.id} className="order-card">
                   <div className="row">
-                    <strong>#{order.id} {order.student_id}</strong>
-                    <span className="muted">{formatTime(order.created_at)}</span>
+                    <span className="order-number">{formatNumber(order.pickup_number)}</span>
+                    <span className={`source source-${order.source}`}>{t(`source.${order.source}`)}</span>
+                  </div>
+                  <div className="row muted">
+                    <span>{order.student_id ?? '—'}</span>
+                    <span>{formatTime(order.created_at, lang)}</span>
                   </div>
                   <ul>
                     {order.items.map((item) => (
@@ -108,8 +87,8 @@ export default function OrderBoard({ store, onStoreChange }: Props) {
                   </ul>
                   <div className="row">
                     <span className="muted">${order.total_price}</span>
-                    <button className="action" onClick={() => advance(order)}>
-                      {ACTION_LABEL[order.status]} →
+                    <button className={`action action-${order.status}`} onClick={() => advance(order)}>
+                      {t(`action.${order.status as 'pending' | 'preparing' | 'ready'}`)} →
                     </button>
                   </div>
                 </div>
@@ -118,7 +97,7 @@ export default function OrderBoard({ store, onStoreChange }: Props) {
           )
         })}
       </div>
-      <p className="muted small">每 5 秒自動更新</p>
+      <p className="muted small">{t('autoRefresh')}</p>
     </section>
   )
 }
