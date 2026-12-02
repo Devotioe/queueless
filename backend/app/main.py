@@ -45,6 +45,8 @@ origins = [o.strip() for o in os.getenv("CORS_ORIGINS", default_origins).split("
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    # 用手機連同一個 Wi-Fi 的電腦 demo 時，前端網址會是區網 IP（192.168.x.x / 10.x.x.x / 172.16-31.x.x）
+    allow_origin_regex=r"http://(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+):517[34]",
     allow_methods=["*"],  # 允許 GET、POST、PATCH...
     allow_headers=["*"],
 )

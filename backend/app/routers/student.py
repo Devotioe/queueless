@@ -97,8 +97,8 @@ def list_stores(
         results = [s for s in results if s.is_open]
 
     if sort == "wait":
-        # 營業中的排前面，再依等待時間由短到長
-        results.sort(key=lambda s: (not s.is_open, s.estimated_wait_minutes))
+        # 營業中的排前面；「尚無資料」的店排在有資料的後面（0 分是沒資料，不是真的不用等）；再依等待時間由短到長
+        results.sort(key=lambda s: (not s.is_open, s.wait_source == "none", s.estimated_wait_minutes))
     else:
         results.sort(key=lambda s: s.name)
     return results
@@ -151,6 +151,8 @@ def create_report(store_id: int, data: QueueReportCreate, session: Session = Dep
         raise HTTPException(status_code=422, detail="請至少填寫排隊人數或等待分鐘其中一個")
 
     student_id = data.student_id.strip()
+    if not student_id:
+        raise HTTPException(status_code=422, detail="請先輸入學號")
     # 冷卻時間內重複回報：回報還是會被記錄（資料越多越準），只是不給點數
     award = config.POINTS_PER_REPORT if can_earn_points(session, student_id, store_id) else 0
 
@@ -217,6 +219,8 @@ def create_order(data: OrderCreate, session: Session = Depends(get_session)):
         # 409 Conflict：請求本身沒錯，但目前的狀態不允許（店家暫停接單）
         raise HTTPException(status_code=409, detail="這家店目前暫停接單")
 
+    if not data.student_id.strip():
+        raise HTTPException(status_code=422, detail="請先輸入學號")
     order = Order(store_id=store.id, student_id=data.student_id.strip())
     total = 0
     for line in data.items:
