@@ -1,6 +1,9 @@
 """
 routers/store.py —— 店家端會用到的 API。網址都以 /store/{store_id}/... 開頭。
 
+店家可以：暫停 / 開始接單、調整每單製作分鐘、在櫃台幫現場客人點餐（和線上訂單共用號碼）、
+推進訂單狀態（已下單 → 製作中 → 可取餐 → 已取餐），並看「預估準不準」的回饋統計。
+
 TODO（之後的階段）：加上店家登入驗證，確認「你真的是這家店」。
      ⚠️ 現在任何人都能操作任何一家店，只適合開發測試。
 """
@@ -10,18 +13,18 @@ from sqlmodel import Session, select
 
 from app.database import get_session
 from app.models import (
-    NEXT_STATUS,
+    CounterOrderCreate,
     Order,
     OrderRead,
+    OrderSource,
     OrderStatus,
     OrderStatusUpdate,
     Store,
-    StoreCrowdUpdate,
+    StoreAdmin,
     StoreOpenUpdate,
-    StoreRead,
-    utc_now,
+    StorePrepUpdate,
 )
-from app.services import order_to_read, store_to_read
+from app.services import advance_order, create_order, order_to_read, store_to_admin
 
 # prefix：這個 router 裡所有網址前面都會自動加上 /store/{store_id}
 router = APIRouter(prefix="/store/{store_id}", tags=["店家端 Store"])
@@ -35,30 +38,32 @@ def get_store_or_404(store_id: int, session: Session) -> Store:
     return store
 
 
-@router.patch("/open", response_model=StoreRead)
+@router.get("", response_model=StoreAdmin)
+def get_store_admin(store_id: int, session: Session = Depends(get_session)):
+    """店家後台用的店家資訊：等待時間、佇列、每單分鐘，加上「預估準不準」回饋統計。"""
+    return store_to_admin(session, get_store_or_404(store_id, session))
+
+
+@router.patch("/open", response_model=StoreAdmin)
 def set_store_open(store_id: int, data: StoreOpenUpdate, session: Session = Depends(get_session)):
-    """店家開始 / 暫停營業接單。"""
+    """店家開始 / 暫停接單（線上和櫃台都會停）。"""
     store = get_store_or_404(store_id, session)
     store.is_open = data.is_open
     session.add(store)
     session.commit()
     session.refresh(store)
-    return store_to_read(session, store)
+    return store_to_admin(session, store)
 
 
-@router.patch("/crowd", response_model=StoreRead)
-def set_store_crowd(store_id: int, data: StoreCrowdUpdate, session: Session = Depends(get_session)):
-    """
-    店家手動設定「現在大約要等幾分鐘」。
-    設定後 30 分鐘內優先採用店家的數字；傳 {"wait_minutes": null} 可以清除。
-    """
+@router.patch("/prep", response_model=StoreAdmin)
+def set_store_prep(store_id: int, data: StorePrepUpdate, session: Session = Depends(get_session)):
+    """店家調整「每單大約幾分鐘」。"""
     store = get_store_or_404(store_id, session)
-    store.manual_wait_minutes = data.wait_minutes
-    store.manual_wait_updated_at = utc_now() if data.wait_minutes is not None else None
+    store.avg_prep_minutes = data.avg_prep_minutes
     session.add(store)
     session.commit()
     session.refresh(store)
-    return store_to_read(session, store)
+    return store_to_admin(session, store)
 
 
 @router.get("/orders", response_model=list[OrderRead])
@@ -68,7 +73,7 @@ def list_orders(
     include_done: bool = False,  # 預設不顯示已取餐的訂單
     session: Session = Depends(get_session),
 ):
-    """店家查看預購訂單，最早下單的排最前面（先來先做）。"""
+    """店家查看訂單（線上 + 櫃台混在同一個佇列），最早下單的排最前面（先來先做）。"""
     get_store_or_404(store_id, session)
     statement = select(Order).where(Order.store_id == store_id)
     if status is not None:
@@ -79,27 +84,19 @@ def list_orders(
     return [order_to_read(session, o) for o in orders]
 
 
+@router.post("/orders", response_model=OrderRead, status_code=201)
+def create_counter_order(store_id: int, data: CounterOrderCreate, session: Session = Depends(get_session)):
+    """櫃台點餐：店家幫現場客人點，回傳取餐號碼（跟線上訂單同一組號碼）。學號選填，有填才集點。"""
+    store = get_store_or_404(store_id, session)
+    order = create_order(session, store, OrderSource.counter, data.student_id, data.items)
+    return order_to_read(session, order)
+
+
 @router.patch("/orders/{order_id}/status", response_model=OrderRead)
-def update_order_status(
-    store_id: int, order_id: int, data: OrderStatusUpdate, session: Session = Depends(get_session)
-):
-    """更新訂單狀態，只能往下一步走：pending → preparing → ready → picked_up"""
+def update_order_status(store_id: int, order_id: int, data: OrderStatusUpdate, session: Session = Depends(get_session)):
+    """更新訂單狀態，只能往下一步走：pending → preparing → ready → picked_up（取餐完成時自動加點）"""
     get_store_or_404(store_id, session)
     order = session.get(Order, order_id)
     if order is None or order.store_id != store_id:
         raise HTTPException(status_code=404, detail="這家店沒有這張訂單")
-
-    current = OrderStatus(order.status)
-    expected = NEXT_STATUS.get(current)
-    if data.status != expected:
-        raise HTTPException(
-            status_code=409,
-            detail=f"訂單目前是 {current.value}，下一步只能是 {expected.value if expected else '（已完成）'}",
-        )
-
-    order.status = data.status
-    order.updated_at = utc_now()
-    session.add(order)
-    session.commit()
-    session.refresh(order)
-    return order_to_read(session, order)
+    return order_to_read(session, advance_order(session, order, data.status))

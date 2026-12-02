@@ -1,38 +1,50 @@
 """
-services.py —— 放「商業邏輯」：怎麼估計等待時間、怎麼決定顏色、怎麼算點數。
+services.py —— 放「商業邏輯」：取餐號碼、等待時間、紅綠燈、點數、取餐後回饋。
 
 把這些邏輯從路由（routers）抽出來，學生端和店家端都能共用，也比較好測試。
 
-【預估等待時間怎麼算？】
-  1. 現場排隊的等待（walk-up）：
-       - 店家 30 分鐘內有手動設定 → 用店家的數字（店家最清楚）
-       - 否則，有最近 30 分鐘的學生回報 → 取最近幾筆的平均
-       - 都沒有 → 0（沒有資料）
-  2. 預購單的等待：還沒做好的預購單數 × 每單製作分鐘
-  3. 預估等待 = 1 + 2
-  然後依 config.py 的門檻換成綠 / 黃 / 紅。
+【預估等待時間怎麼算？（像麥當勞，系統知道整個佇列）】
+  1. 還沒做好的訂單數 = 這家店「已下單 + 製作中」的訂單（線上預購 + 現場櫃台，同一組號碼）
+  2. 每單製作分鐘 = 店家設定值；如果最近有足夠多「開始製作 → 做好了」的實際紀錄，
+     就用「設定值」和「實際時間中位數（限制在設定值的 0.5 ~ 2 倍）」的平均
+  3. 店家的預估等待 = 1 × 2 → 依 config.py 的門檻換成綠 / 黃 / 紅
+     ⚠️ 紅綠燈「只」看號碼佇列，不使用任何學生回報 / 回饋。
+
+【個別訂單】前面還有幾張單、大約再幾分鐘、預計幾點做好。
+  學生取餐後回饋「比預估早 / 晚幾分鐘」，累積夠多筆之後，會用中位數校正「個別訂單的預計完成時間」
+  （例如這家店通常比預估晚 2 分鐘，就把預計時間往後 2 分鐘），但不會改變紅綠燈。
 """
 
 from datetime import datetime, timedelta, timezone
+from statistics import median
 
+from fastapi import HTTPException
 from sqlmodel import Session, func, select
 
 from app import config
 from app.models import (
     ACTIVE_STATUSES,
+    NEXT_STATUS,
     CrowdLevel,
+    FeedbackStats,
+    MenuItem,
     Order,
+    OrderFeedback,
+    OrderItem,
+    OrderItemCreate,
     OrderItemRead,
     OrderRead,
+    OrderSource,
     OrderStatus,
     PointEntry,
-    QueueReport,
-    QueueReportRead,
     Store,
+    StoreAdmin,
     StoreDetail,
     StoreRead,
     utc_now,
 )
+
+BUSINESS_TZ = timezone(timedelta(hours=config.BUSINESS_UTC_OFFSET_HOURS))
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
@@ -40,6 +52,11 @@ def as_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def business_date(now: datetime | None = None) -> str:
+    """營業日（台灣時間的日期字串），取餐號碼每天從 1 開始。"""
+    return (now or utc_now()).astimezone(BUSINESS_TZ).date().isoformat()
 
 
 def crowd_level(wait_minutes: int) -> CrowdLevel:
@@ -51,65 +68,67 @@ def crowd_level(wait_minutes: int) -> CrowdLevel:
     return CrowdLevel.red
 
 
-def report_to_minutes(report: QueueReport) -> float:
-    """一筆回報換算成等待分鐘：有填分鐘就直接用，只填人數就用人數換算。"""
-    if report.wait_minutes is not None:
-        return report.wait_minutes
-    return (report.queue_length or 0) * config.MINUTES_PER_PERSON_IN_LINE
+# ---------------------------------------------------------------------------
+# 佇列與每單製作時間
+# ---------------------------------------------------------------------------
 
 
-def recent_reports(session: Session, store_id: int, limit: int | None = None) -> list[QueueReport]:
-    """最近 REPORT_WINDOW_MINUTES 分鐘內的回報，新的在前面。"""
-    since = utc_now() - timedelta(minutes=config.REPORT_WINDOW_MINUTES)
+def active_orders(session: Session, store_id: int) -> list[Order]:
+    """這家店還沒做好的訂單（已下單 + 製作中），先下單的在前面。"""
     statement = (
-        select(QueueReport)
-        .where(QueueReport.store_id == store_id)
-        .where(QueueReport.created_at >= since)
-        .order_by(QueueReport.created_at.desc())
+        select(Order)
+        .where(Order.store_id == store_id)
+        .where(Order.status.in_(ACTIVE_STATUSES))
+        .order_by(Order.id)
     )
-    if limit:
-        statement = statement.limit(limit)
     return list(session.exec(statement).all())
 
 
-def count_active_orders(session: Session, store_id: int) -> int:
-    """這家店還沒做好的預購單數量（pending + preparing）。"""
-    # 等同於 SQL：SELECT COUNT(*) FROM order WHERE store_id = ? AND status IN (...)
+def ready_numbers(session: Session, store_id: int) -> list[int]:
+    """可取餐（叫號中）的號碼。"""
     statement = (
-        select(func.count())
-        .select_from(Order)
+        select(Order.pickup_number)
         .where(Order.store_id == store_id)
-        .where(Order.status.in_(ACTIVE_STATUSES))
+        .where(Order.status == OrderStatus.ready)
+        .order_by(Order.ready_at, Order.id)
     )
-    return session.exec(statement).one()
+    return list(session.exec(statement).all())
+
+
+def effective_prep_minutes(session: Session, store: Store) -> tuple[float, str]:
+    """
+    每單大約幾分鐘：預設用店家設定值；最近有夠多實際紀錄就用實際時間（開始製作 → 做好了）的中位數。
+    回傳 (分鐘, 來源)，來源是 "setting" 或 "recent"。
+    """
+    setting = float(store.avg_prep_minutes)
+    if not config.PREP_LEARNING_ENABLED:
+        return setting, "setting"
+    since = utc_now() - timedelta(minutes=config.PREP_LEARNING_WINDOW_MINUTES)
+    statement = (
+        select(Order)
+        .where(Order.store_id == store.id)
+        .where(Order.started_at.is_not(None))
+        .where(Order.ready_at.is_not(None))
+        .where(Order.ready_at >= since)
+        .order_by(Order.ready_at.desc())
+        .limit(config.PREP_LEARNING_MAX_SAMPLES)
+    )
+    durations = [
+        (as_utc(o.ready_at) - as_utc(o.started_at)).total_seconds() / 60 for o in session.exec(statement).all()
+    ]
+    if len(durations) < config.PREP_LEARNING_MIN_SAMPLES:
+        return setting, "setting"
+    low, high = setting * config.PREP_LEARNING_MIN_FACTOR, setting * config.PREP_LEARNING_MAX_FACTOR
+    actual = min(high, max(low, median(durations)))
+    # 店家設定值和實際時間各佔一半：店家改設定會立刻有感，實際資料也能慢慢修正
+    return round((setting + actual) / 2, 1), "recent"
 
 
 def store_to_read(session: Session, store: Store) -> StoreRead:
-    """把資料庫裡的 Store 轉成 StoreRead，並算出預估等待時間和顏色。"""
-    reports = recent_reports(session, store.id)
-    pending_orders = count_active_orders(session, store.id)
-
-    # ---- 1. 現場排隊的等待 ----
-    manual_at = as_utc(store.manual_wait_updated_at)
-    manual_fresh = (
-        store.manual_wait_minutes is not None
-        and manual_at is not None
-        and utc_now() - manual_at <= timedelta(minutes=config.STORE_MANUAL_WAIT_VALID_MINUTES)
-    )
-    if manual_fresh:
-        walk_up, source = float(store.manual_wait_minutes), "store"
-    elif reports:
-        latest = reports[: config.REPORT_AVERAGE_COUNT]
-        walk_up, source = sum(report_to_minutes(r) for r in latest) / len(latest), "reports"
-    else:
-        walk_up, source = 0.0, "none"
-
-    # ---- 2. 預購單的等待 ----
-    order_wait = pending_orders * store.avg_prep_minutes
-    if source == "none" and pending_orders:
-        source = "orders"
-
-    wait = round(walk_up + order_wait)
+    """把資料庫裡的 Store 轉成 StoreRead：預估等待 = 還沒做好的訂單數 × 每單分鐘。"""
+    active = len(active_orders(session, store.id))
+    prep, prep_source = effective_prep_minutes(session, store)
+    wait = round(active * prep)
     return StoreRead(
         id=store.id,
         name=store.name,
@@ -122,86 +141,218 @@ def store_to_read(session: Session, store: Store) -> StoreRead:
         is_open=store.is_open,
         estimated_wait_minutes=wait,
         crowd_level=crowd_level(wait),
-        wait_source=source,
-        recent_report_count=len(reports),
-        pending_order_count=pending_orders,
-        last_report_at=as_utc(reports[0].created_at) if reports else None,
-    )
-
-
-def report_to_read(report: QueueReport) -> QueueReportRead:
-    return QueueReportRead(
-        id=report.id,
-        store_id=report.store_id,
-        queue_length=report.queue_length,
-        wait_minutes=report.wait_minutes,
-        ticket_number=report.ticket_number,
-        created_at=as_utc(report.created_at),
+        active_order_count=active,
+        prep_minutes=prep,
+        prep_minutes_setting=store.avg_prep_minutes,
+        prep_source=prep_source,
     )
 
 
 def store_to_detail(session: Session, store: Store) -> StoreDetail:
-    """店家詳細頁 = StoreRead 的所有欄位 + 最近 10 筆回報。"""
     base = store_to_read(session, store)
     return StoreDetail(
         **base.model_dump(),
-        recent_reports=[report_to_read(r) for r in recent_reports(session, store.id, limit=10)],
+        now_calling=ready_numbers(session, store.id),
+        preparing_numbers=[o.pickup_number for o in active_orders(session, store.id)],
     )
+
+
+# ---------------------------------------------------------------------------
+# 取餐後回饋（比預估早 / 晚幾分鐘）→ 只校正 ETA、給店家看準確度
+# ---------------------------------------------------------------------------
+
+
+def recent_feedback(session: Session, store_id: int) -> list[OrderFeedback]:
+    since = utc_now() - timedelta(minutes=config.FEEDBACK_WINDOW_MINUTES)
+    statement = (
+        select(OrderFeedback)
+        .where(OrderFeedback.store_id == store_id)
+        .where(OrderFeedback.created_at >= since)
+        .order_by(OrderFeedback.created_at.desc())
+        .limit(config.FEEDBACK_MAX_SAMPLES)
+    )
+    return list(session.exec(statement).all())
+
+
+def eta_adjust_minutes(session: Session, store_id: int) -> int:
+    """回饋夠多筆時，用中位數校正預計完成時間（限制 ±FEEDBACK_MAX_ADJUST_MINUTES）。"""
+    deltas = [f.delta_minutes for f in recent_feedback(session, store_id)]
+    if len(deltas) < config.FEEDBACK_MIN_SAMPLES:
+        return 0
+    limit = config.FEEDBACK_MAX_ADJUST_MINUTES
+    return int(max(-limit, min(limit, round(median(deltas)))))
+
+
+def feedback_stats(session: Session, store_id: int) -> FeedbackStats:
+    deltas = [f.delta_minutes for f in recent_feedback(session, store_id)]
+    n = len(deltas)
+    return FeedbackStats(
+        count=n,
+        average_delta_minutes=round(sum(deltas) / n, 1) if n else None,
+        within_2_minutes_pct=round(100 * sum(1 for d in deltas if abs(d) <= 2) / n) if n else None,
+        earlier_count=sum(1 for d in deltas if d < 0),
+        on_time_count=sum(1 for d in deltas if d == 0),
+        later_count=sum(1 for d in deltas if d > 0),
+        eta_adjust_minutes=eta_adjust_minutes(session, store_id),
+    )
+
+
+def store_to_admin(session: Session, store: Store) -> StoreAdmin:
+    base = store_to_read(session, store)
+    return StoreAdmin(**base.model_dump(), feedback=feedback_stats(session, store.id))
+
+
+# ---------------------------------------------------------------------------
+# 個別訂單
+# ---------------------------------------------------------------------------
+
+
+def estimate_for_order(session: Session, order: Order, store: Store) -> tuple[int, int]:
+    """回傳 (前面還有幾張單, 大約再幾分鐘做好)。已做好的訂單回傳 (0, 0)。"""
+    if order.status not in ACTIVE_STATUSES:
+        return 0, 0
+    # 同一家店、還沒做好、而且比我早下單（id 比我小）的訂單數量——線上和櫃台一起算
+    ahead = session.exec(
+        select(func.count())
+        .select_from(Order)
+        .where(Order.store_id == order.store_id)
+        .where(Order.status.in_(ACTIVE_STATUSES))
+        .where(Order.id < order.id)
+    ).one()
+    prep, _ = effective_prep_minutes(session, store)
+    mine = prep
+    if order.status == OrderStatus.preparing and order.started_at:
+        # 已經在做了：自己這一單只剩「每單分鐘 - 已經做了幾分鐘」
+        elapsed = (utc_now() - as_utc(order.started_at)).total_seconds() / 60
+        mine = max(1.0, prep - elapsed)
+    wait = round(ahead * prep + mine) + eta_adjust_minutes(session, store.id)
+    return ahead, max(1, wait)
+
+
+def order_points(session: Session, order_id: int) -> int:
+    return session.exec(
+        select(func.coalesce(func.sum(PointEntry.delta), 0)).where(PointEntry.order_id == order_id)
+    ).one()
+
+
+def order_to_read(session: Session, order: Order) -> OrderRead:
+    """把 Order 轉成 API 回應格式，並算出前面還有幾張單、要等多久、預計幾點好。"""
+    store = session.get(Store, order.store_id)
+    ahead, wait = estimate_for_order(session, order, store)
+    feedback = session.exec(select(OrderFeedback).where(OrderFeedback.order_id == order.id)).first()
+    return OrderRead(
+        id=order.id,
+        store_id=order.store_id,
+        store_name=store.name if store else "",
+        source=OrderSource(order.source),
+        pickup_number=order.pickup_number,
+        business_date=order.business_date,
+        student_id=order.student_id,
+        status=OrderStatus(order.status),
+        total_price=order.total_price,
+        items=[
+            OrderItemRead(menu_item_id=i.menu_item_id, name=i.name, unit_price=i.unit_price, quantity=i.quantity)
+            for i in order.items
+        ],
+        created_at=as_utc(order.created_at),
+        updated_at=as_utc(order.updated_at),
+        started_at=as_utc(order.started_at),
+        ready_at=as_utc(order.ready_at),
+        picked_up_at=as_utc(order.picked_up_at),
+        orders_ahead=ahead,
+        estimated_wait_minutes=wait,
+        estimated_ready_at=utc_now() + timedelta(minutes=wait) if order.status in ACTIVE_STATUSES else None,
+        initial_wait_minutes=order.initial_wait_minutes,
+        initial_estimated_ready_at=as_utc(order.initial_estimated_ready_at),
+        points_awarded=order_points(session, order.id),
+        feedback_delta_minutes=feedback.delta_minutes if feedback else None,
+        can_give_feedback=order.status == OrderStatus.picked_up and feedback is None,
+    )
+
+
+def next_pickup_number(session: Session, store_id: int, date: str) -> int:
+    """這家店今天的下一個取餐號碼（線上和櫃台共用）。"""
+    current = session.exec(
+        select(func.max(Order.pickup_number)).where(Order.store_id == store_id).where(Order.business_date == date)
+    ).one()
+    return (current or 0) + 1
+
+
+def create_order(
+    session: Session, store: Store, source: OrderSource, student_id: str | None, lines: list[OrderItemCreate]
+) -> Order:
+    """建立訂單（線上和櫃台共用）：檢查菜單、算總價、給取餐號碼、記下當下的預估。"""
+    if not store.is_open:
+        # 409 Conflict：請求本身沒錯，但目前的狀態不允許（店家暫停接單）
+        raise HTTPException(status_code=409, detail="這家店目前暫停接單")
+
+    now = utc_now()
+    date = business_date(now)
+    order = Order(
+        store_id=store.id,
+        source=source,
+        business_date=date,
+        pickup_number=next_pickup_number(session, store.id, date),
+        student_id=(student_id or "").strip() or None,
+        created_at=now,
+        updated_at=now,
+    )
+    total = 0
+    for line in lines:
+        menu_item = session.get(MenuItem, line.menu_item_id)
+        # 確認這道菜存在、而且真的是這家店的菜（不能在 A 店點 B 店的菜）
+        if menu_item is None or menu_item.store_id != store.id:
+            raise HTTPException(status_code=400, detail=f"餐點 {line.menu_item_id} 不屬於這家店")
+        if not menu_item.is_available:
+            raise HTTPException(status_code=409, detail=f"「{menu_item.name}」已經賣完了")
+        order.items.append(
+            OrderItem(menu_item_id=menu_item.id, name=menu_item.name, unit_price=menu_item.price, quantity=line.quantity)
+        )
+        total += menu_item.price * line.quantity
+    order.total_price = total
+
+    session.add(order)
+    session.flush()  # 先拿到 order.id，才能算前面有幾張單
+    _, wait = estimate_for_order(session, order, store)
+    order.initial_wait_minutes = wait
+    order.initial_estimated_ready_at = now + timedelta(minutes=wait)
+    session.add(order)
+    session.commit()
+    session.refresh(order)
+    return order
+
+
+def advance_order(session: Session, order: Order, new_status: OrderStatus) -> Order:
+    """訂單往下一步：記下時間點；取餐完成時，有學號就自動加點。"""
+    current = OrderStatus(order.status)
+    expected = NEXT_STATUS.get(current)
+    if new_status != expected:
+        raise HTTPException(
+            status_code=409,
+            detail=f"訂單目前是 {current.value}，下一步只能是 {expected.value if expected else '（已完成）'}",
+        )
+    now = utc_now()
+    order.status = new_status
+    order.updated_at = now
+    if new_status == OrderStatus.preparing:
+        order.started_at = now
+    elif new_status == OrderStatus.ready:
+        order.ready_at = now
+        if order.started_at is None:
+            order.started_at = now
+    elif new_status == OrderStatus.picked_up:
+        order.picked_up_at = now
+        if order.student_id:
+            session.add(
+                PointEntry(student_id=order.student_id, delta=config.POINTS_PER_ORDER, reason="order_completed", order_id=order.id)
+            )
+    session.add(order)
+    session.commit()
+    session.refresh(order)
+    return order
 
 
 def points_balance(session: Session, student_id: str) -> int:
     """點數餘額 = 帳本裡這位學生所有 delta 的加總。"""
     statement = select(func.coalesce(func.sum(PointEntry.delta), 0)).where(PointEntry.student_id == student_id)
     return session.exec(statement).one()
-
-
-def can_earn_points(session: Session, student_id: str, store_id: int) -> bool:
-    """冷卻時間內，同一位學生對同一家店已經拿過點數了嗎？沒拿過才能再拿。"""
-    since = utc_now() - timedelta(minutes=config.REPORT_COOLDOWN_MINUTES)
-    statement = (
-        select(func.count())
-        .select_from(QueueReport)
-        .where(QueueReport.student_id == student_id)
-        .where(QueueReport.store_id == store_id)
-        .where(QueueReport.points_awarded > 0)
-        .where(QueueReport.created_at >= since)
-    )
-    return session.exec(statement).one() == 0
-
-
-def order_to_read(session: Session, order: Order) -> OrderRead:
-    """把 Order 轉成 API 回應格式，並算出前面還有幾張單、要等多久。"""
-    store = session.get(Store, order.store_id)
-
-    if order.status in ACTIVE_STATUSES:
-        # 同一家店、還沒做好、而且比我早下單（id 比我小）的預購單數量
-        statement = (
-            select(func.count())
-            .select_from(Order)
-            .where(Order.store_id == order.store_id)
-            .where(Order.status.in_(ACTIVE_STATUSES))
-            .where(Order.id < order.id)
-        )
-        ahead = session.exec(statement).one()
-        wait = (ahead + 1) * store.avg_prep_minutes
-    else:
-        ahead, wait = 0, 0  # ready 或 picked_up：不用再等了
-
-    return OrderRead(
-        id=order.id,
-        store_id=order.store_id,
-        store_name=store.name if store else "",
-        student_id=order.student_id,
-        status=OrderStatus(order.status),
-        total_price=order.total_price,
-        items=[
-            OrderItemRead(
-                menu_item_id=i.menu_item_id, name=i.name, unit_price=i.unit_price, quantity=i.quantity
-            )
-            for i in order.items
-        ],
-        created_at=as_utc(order.created_at),
-        updated_at=as_utc(order.updated_at),
-        orders_ahead=ahead,
-        estimated_wait_minutes=wait,
-    )

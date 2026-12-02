@@ -6,12 +6,17 @@ SQLModel 的一個 class 可以同時是：
   2. API 請求 / 回應的資料格式（沒加 table=True，就只是資料驗證用的 schema）
 
 資料表：
-  Store        店家（類別、位置座標、是否營業、店家自己設定的等待時間）
-  QueueReport  學生回報的排隊狀況（本產品的核心！）
-  PointEntry   點數紀錄（每筆加點 / 扣點都記一行，加總就是餘額，這種設計叫「帳本 ledger」）
+  Store        店家（類別、位置座標、是否接單、每單製作分鐘）
   MenuItem     菜單上的餐點
-  Order        預先點餐的訂單（次要功能）
+  Order        訂單（線上預購 online + 現場櫃台 counter，共用同一組取餐號碼）← 本產品的核心！
   OrderItem    訂單裡的每一項餐點
+  OrderFeedback 取餐後的「準不準」回饋：實際比預估早 / 晚幾分鐘（每張訂單一次）
+  PointEntry   點數紀錄（每筆加點 / 扣點都記一行，加總就是餘額，這種設計叫「帳本 ledger」）
+
+【新設計】像麥當勞一樣，所有點餐都進系統：每家店每天的取餐號碼從 1 開始，
+線上和現場的訂單排在同一個佇列裡。等待時間和紅綠燈「只看這個號碼佇列」。
+學生取餐後可以回饋「比預估早 / 晚幾分鐘」，這只拿來校正個別訂單的預計完成時間、
+並在店家端顯示準確度，不會影響紅綠燈。
 
 TODO（之後的階段）：用學校 Google 帳號登入（@nccu.edu.tw），
      現在先讓學生自己輸入學號字串 student_id，完全沒有驗證，任何人都能冒用。
@@ -20,7 +25,10 @@ TODO（之後的階段）：用學校 Google 帳號登入（@nccu.edu.tw），
 from datetime import datetime, timezone
 from enum import Enum
 
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
+
+from app import config
 
 
 def utc_now() -> datetime:
@@ -40,6 +48,13 @@ class OrderStatus(str, Enum):
     picked_up = "picked_up"
 
 
+class OrderSource(str, Enum):
+    """訂單從哪裡來：online = 學生用手機預購；counter = 店家在櫃台幫現場客人點。"""
+
+    online = "online"
+    counter = "counter"
+
+
 # 每個狀態「下一步」只能是哪個狀態，不能跳步
 NEXT_STATUS: dict[OrderStatus, OrderStatus] = {
     OrderStatus.pending: OrderStatus.preparing,
@@ -47,7 +62,7 @@ NEXT_STATUS: dict[OrderStatus, OrderStatus] = {
     OrderStatus.ready: OrderStatus.picked_up,
 }
 
-# 「還在排隊」的狀態：用來計算預購訂單造成的等待
+# 「還沒做好」的狀態：這些訂單決定了等待時間
 ACTIVE_STATUSES = (OrderStatus.pending, OrderStatus.preparing)
 
 
@@ -74,40 +89,12 @@ class Store(SQLModel, table=True):
     latitude: float | None = None  # 緯度、經度：之後做地圖用
     longitude: float | None = None
     description: str = ""
-    is_open: bool = True  # 店家可以暫停營業 / 接單
-    avg_prep_minutes: int = 3  # 每張預購訂單大約要做幾分鐘
-
-    # 店家自己在後台設定的「目前大約要等幾分鐘」（None = 沒設定）
-    manual_wait_minutes: int | None = None
-    manual_wait_updated_at: datetime | None = None
+    is_open: bool = True  # 店家可以暫停接單（線上和櫃台都不能下單）
+    # 每張訂單大約要做幾分鐘（店家可以在後台調整）
+    avg_prep_minutes: int = config.DEFAULT_PREP_MINUTES
 
     # Relationship 不是真的欄位，是讓我們可以寫 store.menu_items 直接拿到這家店的菜單
     menu_items: list["MenuItem"] = Relationship(back_populates="store")
-
-
-class QueueReport(SQLModel, table=True):
-    """學生花 10 秒回報：「現在排了幾個人」或「大概還要等幾分鐘」，可以附上號碼牌。"""
-
-    id: int | None = Field(default=None, primary_key=True)
-    # foreign_key（外來鍵）：這個值必須是某個 store 的 id
-    store_id: int = Field(foreign_key="store.id", index=True)
-    student_id: str = Field(index=True)
-    queue_length: int | None = None  # 排隊人數
-    wait_minutes: int | None = None  # 剩餘等待分鐘
-    ticket_number: str | None = None  # 號碼牌（選填）
-    points_awarded: int = 0  # 這筆回報拿到幾點（冷卻時間內重複回報 = 0 點）
-    created_at: datetime = Field(default_factory=utc_now, index=True)
-
-
-class PointEntry(SQLModel, table=True):
-    """點數帳本：一行就是一次點數變動。餘額 = 所有 delta 加總。"""
-
-    id: int | None = Field(default=None, primary_key=True)
-    student_id: str = Field(index=True)
-    delta: int  # 正數 = 加點，負數 = 扣點（之後做折抵時用）
-    reason: str  # 例如 "queue_report"
-    report_id: int | None = Field(default=None, foreign_key="queuereport.id")
-    created_at: datetime = Field(default_factory=utc_now)
 
 
 class MenuItem(SQLModel, table=True):
@@ -121,13 +108,27 @@ class MenuItem(SQLModel, table=True):
 
 
 class Order(SQLModel, table=True):
+    # 同一家店、同一天，取餐號碼不能重複
+    __table_args__ = (UniqueConstraint("store_id", "business_date", "pickup_number"),)
+
     id: int | None = Field(default=None, primary_key=True)
     store_id: int = Field(foreign_key="store.id", index=True)
-    student_id: str  # 取餐時店家喊這個學號 / 名字
+    source: OrderSource = Field(default=OrderSource.online, index=True)
+    business_date: str = Field(index=True)  # 營業日（台灣時間），例如 "2026-12-02"
+    pickup_number: int  # 取餐號碼：每家店每天從 1 開始
+    # 學號：線上預購必填；櫃台點餐選填（有填才能累積點數）
+    student_id: str | None = Field(default=None, index=True)
     status: OrderStatus = Field(default=OrderStatus.pending, index=True)
     total_price: int = 0
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+    # 每個狀態的時間點：用來算「實際製作花了幾分鐘」
+    started_at: datetime | None = None  # 開始製作
+    ready_at: datetime | None = None  # 做好了（叫號）
+    picked_up_at: datetime | None = None  # 已取餐
+    # 下單當下系統給的預估（之後學生回饋「早 / 晚幾分鐘」就是跟這個比）
+    initial_wait_minutes: int = 0
+    initial_estimated_ready_at: datetime | None = None
 
     items: list["OrderItem"] = Relationship(back_populates="order")
 
@@ -142,6 +143,32 @@ class OrderItem(SQLModel, table=True):
     quantity: int
 
     order: Order | None = Relationship(back_populates="items")
+
+
+class OrderFeedback(SQLModel, table=True):
+    """
+    取餐後的回饋：實際拿到餐點的時間，比下單時的預估「早或晚幾分鐘」。
+    delta_minutes < 0 = 比預估早；0 = 很準；> 0 = 比預估晚。每張訂單只能回饋一次。
+    （這就是 README「建議」第 1 點：不問排隊人數，改問「預估準不準」）
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    order_id: int = Field(foreign_key="order.id", unique=True)
+    store_id: int = Field(foreign_key="store.id", index=True)
+    delta_minutes: int
+    points_awarded: int = 0
+    created_at: datetime = Field(default_factory=utc_now, index=True)
+
+
+class PointEntry(SQLModel, table=True):
+    """點數帳本：一行就是一次點數變動。餘額 = 所有 delta 加總。"""
+
+    id: int | None = Field(default=None, primary_key=True)
+    student_id: str = Field(index=True)
+    delta: int  # 正數 = 加點，負數 = 扣點（之後做折抵時用）
+    reason: str  # 例如 "order_completed"
+    order_id: int | None = Field(default=None, foreign_key="order.id")
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 # ===========================================================================
@@ -161,47 +188,50 @@ class StoreRead(SQLModel):
     longitude: float | None
     description: str
     is_open: bool
+    # 預估等待 = active_order_count × prep_minutes（四捨五入）
     estimated_wait_minutes: int
     crowd_level: CrowdLevel
-    # 等待時間是根據什麼算的："store"（店家設定）/ "reports"（學生回報）/ "orders"（只有預購單）/ "none"（沒資料）
-    wait_source: str
-    recent_report_count: int  # 最近 30 分鐘有幾筆回報
-    pending_order_count: int  # 還沒做好的預購單
-    last_report_at: datetime | None
+    active_order_count: int  # 還沒做好的訂單（已下單 + 製作中），線上 + 櫃台
+    prep_minutes: float  # 實際用來估計的每單分鐘
+    prep_minutes_setting: int  # 店家設定的每單分鐘
+    prep_source: str  # "setting"（店家設定）或 "recent"（最近實際製作時間）
 
 
-class QueueReportCreate(SQLModel):
-    """學生回報時送來的 JSON。queue_length 和 wait_minutes 至少要填一個（在路由裡檢查）。"""
+class FeedbackStats(SQLModel):
+    """店家端看的「預估準不準」統計（只用來校正預計完成時間，不影響紅綠燈）。"""
 
-    student_id: str = Field(min_length=1, max_length=30)
-    queue_length: int | None = Field(default=None, ge=0, le=300)
-    wait_minutes: int | None = Field(default=None, ge=0, le=180)
-    ticket_number: str | None = Field(default=None, max_length=20)
-
-
-class QueueReportRead(SQLModel):
-    id: int
-    store_id: int
-    queue_length: int | None
-    wait_minutes: int | None
-    ticket_number: str | None
-    created_at: datetime
-    # 注意：故意不回傳 student_id，別人看不到是誰回報的（隱私）
+    count: int  # 最近幾筆回饋
+    average_delta_minutes: float | None  # 平均：負 = 通常比預估早，正 = 通常比預估晚
+    within_2_minutes_pct: int | None  # 誤差在 ±2 分鐘內的比例（%）
+    earlier_count: int
+    on_time_count: int
+    later_count: int
+    eta_adjust_minutes: int  # 目前套用在「預計完成時間」上的校正分鐘
 
 
-class QueueReportResult(SQLModel):
-    """回報後的回應：這筆回報 + 拿到幾點 + 現在總共幾點。"""
+class StoreAdmin(StoreRead):
+    """店家端看到的店家資訊：多了回饋統計。"""
 
-    report: QueueReportRead
-    points_awarded: int
-    points_balance: int
-    message: str
+    feedback: FeedbackStats
 
 
 class StoreDetail(StoreRead):
-    """店家詳細頁：店家資訊 + 最近的回報。（繼承 StoreRead，欄位全部都有）"""
+    """店家詳細頁：店家資訊 + 現在叫到的號碼。"""
 
-    recent_reports: list[QueueReportRead]
+    now_calling: list[int]  # 可取餐（ready）的號碼
+    preparing_numbers: list[int]  # 已下單 / 製作中的號碼（照順序）
+
+
+class CallingBoard(SQLModel):
+    """叫號螢幕用：製作中的號碼、請取餐的號碼。"""
+
+    store_id: int
+    store_name: str
+    is_open: bool
+    preparing_numbers: list[int]
+    ready_numbers: list[int]
+    estimated_wait_minutes: int
+    crowd_level: CrowdLevel
 
 
 class PointEntryRead(SQLModel):
@@ -216,6 +246,7 @@ class PointsSummary(SQLModel):
     discount_ntd: int  # 目前點數可以折抵多少錢
     points_per_discount: int
     discount_unit_ntd: int
+    points_per_order: int
     history: list[PointEntryRead]
 
 
@@ -233,8 +264,17 @@ class OrderItemCreate(SQLModel):
 
 
 class OrderCreate(SQLModel):
+    """學生線上預購：學號必填。"""
+
     store_id: int
     student_id: str = Field(min_length=1, max_length=30)
+    items: list[OrderItemCreate] = Field(min_length=1)
+
+
+class CounterOrderCreate(SQLModel):
+    """店家櫃台幫現場客人點餐：學號選填（客人報學號才能集點）。"""
+
+    student_id: str | None = Field(default=None, max_length=30)
     items: list[OrderItemCreate] = Field(min_length=1)
 
 
@@ -249,14 +289,39 @@ class OrderRead(SQLModel):
     id: int
     store_id: int
     store_name: str
-    student_id: str
+    source: OrderSource
+    pickup_number: int
+    business_date: str
+    student_id: str | None
     status: OrderStatus
     total_price: int
     items: list[OrderItemRead]
     created_at: datetime
     updated_at: datetime
-    orders_ahead: int  # 前面還有幾張預購單
-    estimated_wait_minutes: int
+    started_at: datetime | None
+    ready_at: datetime | None
+    picked_up_at: datetime | None
+    orders_ahead: int  # 前面還有幾張還沒做好的訂單（線上 + 櫃台）
+    estimated_wait_minutes: int  # 大約再幾分鐘做好
+    estimated_ready_at: datetime | None  # 預計幾點做好（已做好就是 None）
+    initial_wait_minutes: int  # 下單當下的預估分鐘
+    initial_estimated_ready_at: datetime | None
+    points_awarded: int  # 這張訂單拿到的點數（取餐完成 + 回饋）
+    feedback_delta_minutes: int | None  # 學生回饋：比預估早（負）/ 晚（正）幾分鐘；None = 還沒回饋
+    can_give_feedback: bool  # 已取餐、還沒回饋 → 可以回饋
+
+
+class OrderFeedbackCreate(SQLModel):
+    """學生回饋：比預估早（負數）或晚（正數）幾分鐘，0 = 很準。"""
+
+    delta_minutes: int = Field(ge=-60, le=60)
+
+
+class OrderFeedbackResult(SQLModel):
+    order: "OrderRead"
+    points_awarded: int
+    points_balance: int | None
+    message: str
 
 
 class OrderStatusUpdate(SQLModel):
@@ -267,7 +332,7 @@ class StoreOpenUpdate(SQLModel):
     is_open: bool
 
 
-class StoreCrowdUpdate(SQLModel):
-    """店家手動設定等待時間；傳 null 代表清除（改回用學生回報計算）。"""
+class StorePrepUpdate(SQLModel):
+    """店家調整「每單大約幾分鐘」。"""
 
-    wait_minutes: int | None = Field(default=None, ge=0, le=180)
+    avg_prep_minutes: int = Field(ge=1, le=60)

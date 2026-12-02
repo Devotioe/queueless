@@ -28,8 +28,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Queueless 政大午餐分流 API",
-    description="排隊前先看哪家店人少（學生回報 + 店家狀態），回報賺點數；也可以預先點餐。",
-    version="0.1.0",
+    description="像麥當勞一樣：線上預購和現場櫃台共用同一組取餐號碼，系統依號碼佇列估計等待時間（紅綠燈）；取餐後回饋「比預估早 / 晚幾分鐘」賺點數。",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
