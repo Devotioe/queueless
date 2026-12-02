@@ -86,9 +86,9 @@ if [ "$LAN" = 1 ]; then HOST_ARGS=(--host); UVICORN_HOST=0.0.0.0; fi
 
 (cd backend && exec .venv/bin/uvicorn app.main:app --host "$UVICORN_HOST" --port 8000 >"$LOG_DIR/backend.log" 2>&1) &
 PIDS+=($!)
-(cd web-student && exec npm run dev -- "${HOST_ARGS[@]}" >"$LOG_DIR/web-student.log" 2>&1) &
+(cd web-student && exec npm run dev -- ${HOST_ARGS[@]+"${HOST_ARGS[@]}"} >"$LOG_DIR/web-student.log" 2>&1) &
 PIDS+=($!)
-(cd web-store && exec npm run dev -- "${HOST_ARGS[@]}" >"$LOG_DIR/web-store.log" 2>&1) &
+(cd web-store && exec npm run dev -- ${HOST_ARGS[@]+"${HOST_ARGS[@]}"} >"$LOG_DIR/web-store.log" 2>&1) &
 PIDS+=($!)
 
 wait_for() {
