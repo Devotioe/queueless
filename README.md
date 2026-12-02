@@ -2,15 +2,19 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **check which stalls are less crowded before they queue**:
+Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **check which stalls are less crowded before they go**. It works like McDonald's: **the system takes every order**.
 
-- 🟢🟡🔴 Each stall shows a traffic-light crowd level (based on the estimated wait in minutes)
-- 📣 Students spend 10 seconds **reporting the queue** (people in line / minutes left / ticket number) and **earn points** for it (15 points = NT$5 off)
-- 🏪 Stores can set their own current wait time and open or close ordering
-- 🧾 Students can also **pre-order** and pick up when the food is ready (secondary feature)
+- 🧾 **Online orders and walk-in counter orders share one queue**: each shop gets **one pickup-number sequence per day** (001, 002, …), whether the order came from a student's phone or the counter
+- 🟢🟡🔴 Each shop's traffic light comes **only from that number queue**: unfinished orders × minutes per order (under 10 min green, 10–20 yellow, over 20 red). Students no longer report queue lengths
+- 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**, and gets a 🔔 when the food is ready
+- ⏱ After pickup, students say whether it felt **earlier or later than estimated, and by how many minutes** (早 5 / 早 2 / 準 / 晚 2 / 晚 5 or a custom value). This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
+- ⭐ Points: +5 per picked-up order that has a student ID, +3 for the early/late feedback (once per order). 15 points = NT$5 off
+- 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
+- 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese
 
 > ⚠️ This is an MVP (minimum viable product) with **no login**: students type their student ID and stores pick themselves from a list.
 > School Google account login comes later (see TODO below).
+> All shops, menus and orders in `seed.py` are **made-up sample data** for demos.
 
 ---
 
@@ -18,20 +22,23 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 
 ```
 queueless/
+├── demo.sh           One command to start everything for a demo (see DEMO.md)
+├── DEMO.md           4–5 minute classroom demo script (Traditional Chinese)
 ├── backend/          Backend: Python + FastAPI + SQLite (all data and logic live here)
 │   ├── app/
 │   │   ├── main.py        Entry point: creates the FastAPI app, sets up CORS, mounts routers
-│   │   ├── config.py      Every tunable number (crowd thresholds, report lifetime, point rules)
+│   │   ├── config.py      Every tunable number (crowd thresholds, default prep minutes, points, feedback calibration)
 │   │   ├── database.py    SQLite database connection
-│   │   ├── models.py      Tables & API schemas (stores, reports, points, menus, orders)
-│   │   ├── services.py    Business logic: wait estimation, crowd color, points
+│   │   ├── models.py      Tables & API schemas (stores, menus, orders, order feedback, points)
+│   │   ├── services.py    Business logic: pickup numbers, wait estimate, traffic light, ETA, points
 │   │   └── routers/
 │   │       ├── student.py Student-side API
-│   │       └── store.py   Store-side API
-│   ├── seed.py            Sample data (5 stalls around NCCU)
+│   │       └── store.py   Store-side API (counter orders, board, settings)
+│   ├── seed.py            Sample data (9 made-up shops around NCCU, with sample orders)
 │   └── requirements.txt   Python dependencies
 ├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5173
 └── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5174
+                      (#counter / #board / #calling, e.g. http://localhost:5174/?store=6#calling)
 ```
 
 ## How the three parts talk to each other
@@ -55,13 +62,25 @@ queueless/
 
 ### How is the wait estimated? (`backend/app/services.py`)
 
-1. **Queue on site**: if the store set a wait manually in the last 30 minutes, that number is used; otherwise the average of the 5 newest student reports from **the last 30 minutes** (if only a head count is given, 1 person ≈ 1 minute).
-2. **Pre-orders**: unfinished pre-orders × prep minutes per order.
-3. Estimated wait = 1 + 2, then mapped to a color: **under 10 min green, 10–20 yellow, over 20 red**.
+1. **Queue**: the shop's unfinished orders (ordered + preparing), **online and counter together**.
+2. **Minutes per order**: the shop's own setting (default `DEFAULT_PREP_MINUTES` in `config.py`). Once the shop has at least 3 recent orders with real timestamps (start → done), the setting is averaged with the median actual prep time, kept within 0.5–2× the setting.
+3. **Shop wait = 1 × 2**, mapped to a color: **under 10 min green, 10–20 yellow, over 20 red**. Only the number queue is used. Student feedback is never an input to the traffic light.
+4. **One order**: orders ahead = unfinished orders placed before it; minutes left ≈ (orders ahead + this one) × minutes per order (less if it is already being prepared).
+5. **Early/late feedback calibration**: once a shop has at least 3 recent feedback entries, the median "earlier/later by N minutes" shifts the **ready-time estimate of individual orders** (capped at ±10 min). The shop's traffic light is unchanged.
 
 All of these numbers live in `backend/app/config.py` and can be tuned.
 
 ---
+
+## Quick start (one command)
+
+```bash
+./demo.sh            # reset sample data, start backend + both apps (Ctrl+C stops all)
+./demo.sh --keep-data
+./demo.sh --lan      # also reachable from phones on the same Wi-Fi
+```
+
+Works with macOS's built-in bash 3.2. See [DEMO.md](DEMO.md) for the classroom demo script.
 
 ## First run (step by step)
 
@@ -111,12 +130,12 @@ Open <http://localhost:5174> and pick a store in the top-right corner.
 
 ### Try the full flow
 
-1. In the student app, open 「指南咖哩」 → report "25 people in line" → earn 5 points; the color turns red (about 25 minutes)
-2. In the store app, pick 「指南咖哩」 → press 「5 分」 → refresh the student app; it's green again (source: store)
-3. In the student app, expand 「菜單 / 預先點餐」 → place an order → the order appears on the store board → press 「開始製作」 → 「做好了」 → the student app shows 「🔔 可以取餐了」
-4. Check points via 「⭐ 我的點數」 in the top right of the student app
-
-(The UI text is in Traditional Chinese.)
+1. Student app: open 「後門滷肉飯」 → add 滷肉飯 → enter a student ID → place the order → you get a pickup number, orders ahead and a ready time
+2. Store app (pick 「後門滷肉飯」 top right) → 「🧾 櫃台點餐」: tap a few items → create order → a big number appears for the walk-in customer (the next number after yours)
+3. 「📋 訂單看板」: online and counter orders are in one queue. Press 「開始製作」 → 「做好了（叫號）」 on the earlier orders; the student's "orders ahead" goes down
+4. Press 「做好了（叫號）」 on the student's order → the student sees 🔔; the number shows on 「📣 叫號螢幕」. Press 「已取餐」 → +5 points
+5. On the student's order page, tap 晚 2 (or 早 2 / 準 …) → +3 points; the store sees updated accuracy stats
+6. Tap ⚙️ in either app to switch between 繁體中文 and English
 
 ### Other useful commands
 
@@ -127,18 +146,11 @@ npm run build       # Production build (output in dist/)
 
 ### Changing the backend URL (e.g. testing on a phone)
 
-The frontends connect to `http://localhost:8000` by default. To change it, copy `.env.example` to `.env` in `web-student/` or `web-store/`, edit `VITE_API_BASE_URL`, and rerun `npm run dev`.
+By default the frontends call port 8000 on the same host the page was opened from (`localhost` on your computer, or the computer's LAN IP on a phone). To override it, copy `.env.example` to `.env` in `web-student/` or `web-store/`, edit `VITE_API_BASE_URL`, and rerun `npm run dev`.
 
-Testing on a phone (phone and computer on the same Wi-Fi):
+Testing on a phone (same Wi-Fi): run `./demo.sh --lan` and open the URLs it prints. The backend already allows private LAN origins (192.168.x.x / 10.x.x.x / 172.16–31.x.x) on ports 5173/5174 for CORS.
 
-```bash
-# Backend: let other devices on the LAN connect
-uvicorn app.main:app --reload --host 0.0.0.0
-# Student app: set VITE_API_BASE_URL=http://<computer's LAN IP>:8000 in .env, then
-npm run dev -- --host
-# The backend must also allow that origin (CORS), for example:
-CORS_ORIGINS=http://<computer's LAN IP>:5173 uvicorn app.main:app --reload --host 0.0.0.0
-```
+> Upgrading from the old version (student queue reports)? The database format changed: run `python seed.py` (or `./demo.sh`) once to rebuild it.
 
 ---
 
@@ -148,26 +160,29 @@ CORS_ORIGINS=http://<computer's LAN IP>:5173 uvicorn app.main:app --reload --hos
 | --- | --- | --- |
 | GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | Store list (search, filter, sort by wait) |
 | GET | `/categories` | All categories |
-| GET | `/stores/{id}` | Store details + recent reports |
+| GET | `/stores/{id}` | Store details + numbers now being called |
 | GET | `/stores/{id}/menu` | Menu |
-| GET | `/stores/{id}/reports` | Reports from the last 30 minutes |
-| POST | `/stores/{id}/reports` | Student queue report (earns points) |
+| GET | `/stores/{id}/calling` | Calling screen data (preparing / ready numbers) |
+| POST | `/orders` | Student online order → pickup number, orders ahead, ETA |
+| GET | `/orders/{id}` | Order status (number, orders ahead, ETA, ready) |
+| POST | `/orders/{id}/feedback` | After pickup: `{"delta_minutes": -2}` = 2 min earlier than estimated (once per order, +3 points) |
 | GET | `/students/{student_id}/points` | Point balance and history |
-| POST | `/orders` | Place a pre-order |
-| GET | `/orders/{id}` | Order status |
-| PATCH | `/store/{id}/open` | Store opens/closes ordering |
-| PATCH | `/store/{id}/crowd` | Store sets wait minutes manually (`null` = clear) |
-| GET | `/store/{id}/orders` | Store views pre-orders |
-| PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up) |
+| GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |
+| PATCH | `/store/{id}/open` | Pause / resume ordering |
+| PATCH | `/store/{id}/prep` | Set minutes per order |
+| GET | `/store/{id}/orders` | Store order board (online + counter) |
+| POST | `/store/{id}/orders` | Counter order (student ID optional, for points) |
+| PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up; points on pickup) |
 
 ## Suggestions
 
-1. Instead of asking users to report how many people are in line, ask them whether **the estimated wait was accurate**: how many minutes earlier or later than the estimate they actually got their food.
+1. ✅ **Adopted (v0.2):** Instead of asking users to report how many people are in line, ask them whether **the estimated wait was accurate**: how many minutes earlier or later than the estimate they actually got their food. Queue reports are gone. The system now takes every order (online + counter, one number sequence per shop), the traffic light comes only from that queue, and the early/late feedback calibrates ready-time estimates and shows as accuracy stats for the shop.
 
 ## TODO (later phases)
 
 - [ ] School Google account login (@nccu.edu.tw only), replacing the typed student ID
 - [ ] Store account login, each store manages only its own stall
-- [ ] Point redemption flow (deducting points) and more anti-spam rules for reports
+- [ ] Point redemption flow (deducting points)
 - [ ] Map (the backend already stores each stall's `latitude` / `longitude`)
 - [ ] Replace polling with WebSocket or push notifications to announce ready orders
+- [ ] Cancel / refund an order; mark menu items sold out from the store app
