@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { formatNumber, formatTime, getOrder, sendFeedback, type Order, type OrderStatus } from './api'
+import { confirmPickup, formatNumber, formatTime, getOrder, sendFeedback, type Order, type OrderStatus } from './api'
 import { useI18n } from './i18n'
 
 interface Props {
@@ -19,6 +19,7 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
   const [custom, setCustom] = useState('')
   const [thanks, setThanks] = useState('')
   const [sending, setSending] = useState(false)
+  const [pickingUp, setPickingUp] = useState(false)
 
   const load = useCallback(
     () =>
@@ -43,6 +44,19 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
   useEffect(() => {
     document.title = order?.status === 'ready' ? t('readyTitle') : t('appTitle')
   }, [order?.status, t])
+
+  const pickup = async () => {
+    setPickingUp(true)
+    setError('')
+    try {
+      setOrder(await confirmPickup(orderId))
+    } catch (e) {
+      setError((e as Error).message)
+      load() // 可能店家剛好先按了「已取餐」，重新抓狀態
+    } finally {
+      setPickingUp(false)
+    }
+  }
 
   const describe = (d: number) =>
     d < 0 ? t('feedbackEarly', { n: -d }) : d > 0 ? t('feedbackLate', { n: d }) : t('feedbackOnTime')
@@ -81,9 +95,19 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
           </div>
 
           {order.status === 'ready' && (
-            <div className="ready-banner">
-              {t('readyBanner', { store: order.store_name, num: formatNumber(order.pickup_number) })}
-            </div>
+            <>
+              <div className="ready-banner">
+                {t('readyBanner', { store: order.store_name, num: formatNumber(order.pickup_number) })}
+              </div>
+              {order.can_confirm_pickup && (
+                <>
+                  <button className="primary" disabled={pickingUp} onClick={pickup}>
+                    {pickingUp ? t('confirmingPickup') : t('confirmPickup')}
+                  </button>
+                  <p className="muted small">{t('pickupHint')}</p>
+                </>
+              )}
+            </>
           )}
 
           <ol className="steps">
@@ -155,7 +179,11 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
               <strong>{t('orderTitle', { id: order.id })}</strong>
               <span className="muted">{t('orderedAt', { time: formatTime(order.created_at, lang) })}</span>
             </div>
-            {order.student_id && <div className="muted">{t('pickupId', { id: order.student_id })}</div>}
+            {(order.customer_name || order.phone_masked) && (
+              <div className="muted">
+                {t('customerLine', { name: order.customer_name ?? '—', phone: order.phone_masked ?? '' })}
+              </div>
+            )}
             <ul className="items">
               {order.items.map((item) => (
                 <li key={item.menu_item_id} className="row">

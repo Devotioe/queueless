@@ -59,7 +59,9 @@ export interface Order {
   store_name: string
   source: OrderSource
   pickup_number: number
-  student_id: string | null
+  customer_name: string | null
+  phone_masked: string | null
+  has_phone: boolean
   status: OrderStatus
   total_price: number
   items: OrderItem[]
@@ -81,6 +83,13 @@ export interface CallingBoard {
 
 // 取餐號碼顯示成 3 位數，例如 7 → "007"
 export const formatNumber = (n: number) => String(n).padStart(3, '0')
+
+export function normalizePhone(raw: string): string | null {
+  let s = raw.replace(/[\s\-()]+/g, '')
+  if (s.startsWith('+886')) s = '0' + s.slice(4)
+  else if (s.startsWith('886')) s = '0' + s.slice(3)
+  return /^09\d{8}$/.test(s) ? s : null
+}
 
 // 共用的請求函式：送出請求、檢查錯誤、把回應轉成 JSON
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -126,7 +135,7 @@ export const getCalling = (storeId: number) => request<CallingBoard>(`/stores/${
 export const getStoreOrders = (storeId: number) => request<Order[]>(`/store/${storeId}/orders`)
 export const createCounterOrder = (
   storeId: number,
-  data: { student_id?: string; items: { menu_item_id: number; quantity: number }[] },
+  data: { name?: string; phone?: string; items: { menu_item_id: number; quantity: number }[] },
 ) => request<Order>(`/store/${storeId}/orders`, { method: 'POST', body: JSON.stringify(data) })
 export const updateOrderStatus = (storeId: number, orderId: number, status: OrderStatus) =>
   request<Order>(`/store/${storeId}/orders/${orderId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })

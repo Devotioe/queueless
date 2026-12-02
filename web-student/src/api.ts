@@ -54,7 +54,9 @@ export interface Order {
   source: OrderSource
   pickup_number: number
   business_date: string
-  student_id: string | null
+  customer_name: string | null
+  phone_masked: string | null
+  has_phone: boolean
   status: OrderStatus
   total_price: number
   items: OrderItem[]
@@ -71,6 +73,7 @@ export interface Order {
   points_awarded: number
   feedback_delta_minutes: number | null
   can_give_feedback: boolean
+  can_confirm_pickup: boolean
 }
 
 export interface FeedbackResult {
@@ -81,7 +84,8 @@ export interface FeedbackResult {
 }
 
 export interface PointsSummary {
-  student_id: string
+  phone: string
+  phone_masked: string
   balance: number
   discount_ntd: number
   points_per_discount: number
@@ -99,6 +103,18 @@ export interface StoreFilters {
 
 // 取餐號碼顯示成 3 位數，例如 7 → "007"
 export const formatNumber = (n: number) => String(n).padStart(3, '0')
+
+// 台灣手機：去掉空格和連字號，+886 / 886 改成 0 開頭，必須是 09 再加 8 碼
+export function normalizePhone(raw: string): string | null {
+  let s = raw.replace(/[\s\-()]+/g, '')
+  if (s.startsWith('+886')) s = '0' + s.slice(4)
+  else if (s.startsWith('886')) s = '0' + s.slice(3)
+  return /^09\d{8}$/.test(s) ? s : null
+}
+
+export function formatPhone(phone: string): string {
+  return `${phone.slice(0, 4)}-${phone.slice(4, 7)}-${phone.slice(7)}`
+}
 
 // 共用的請求函式：送出請求、檢查錯誤、把回應轉成 JSON
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -142,14 +158,19 @@ export function getStores(filters: StoreFilters = {}) {
 export const getCategories = () => request<string[]>('/categories')
 export const getStore = (storeId: number) => request<StoreDetail>(`/stores/${storeId}`)
 export const getMenu = (storeId: number) => request<MenuItem[]>(`/stores/${storeId}/menu`)
-export const getPoints = (studentId: string) =>
-  request<PointsSummary>(`/students/${encodeURIComponent(studentId)}/points`)
+export const getPoints = (phone: string) =>
+  request<PointsSummary>(`/customers/${encodeURIComponent(phone)}/points`)
+export const getMyOrders = (phone: string) =>
+  request<Order[]>(`/customers/${encodeURIComponent(phone)}/orders`)
 export const getOrder = (orderId: number) => request<Order>(`/orders/${orderId}`)
 export const createOrder = (data: {
   store_id: number
-  student_id: string
+  name: string
+  phone: string
   items: { menu_item_id: number; quantity: number }[]
 }) => request<Order>('/orders', { method: 'POST', body: JSON.stringify(data) })
+export const confirmPickup = (orderId: number) =>
+  request<Order>(`/orders/${orderId}/pickup`, { method: 'POST' })
 // 取餐後回饋：比預估早（負數）/ 晚（正數）幾分鐘，0 = 很準
 export const sendFeedback = (orderId: number, deltaMinutes: number) =>
   request<FeedbackResult>(`/orders/${orderId}/feedback`, {

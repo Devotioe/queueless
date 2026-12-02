@@ -75,7 +75,11 @@ export default function OrderBoard({ store, onChanged }: Props) {
                     <span className={`source source-${order.source}`}>{t(`source.${order.source}`)}</span>
                   </div>
                   <div className="row muted">
-                    <span>{order.student_id ?? '—'}</span>
+                    <span className="customer">
+                      {order.customer_name || order.phone_masked
+                        ? [order.customer_name, order.phone_masked].filter(Boolean).join('　')
+                        : '—'}
+                    </span>
                     <span>{formatTime(order.created_at, lang)}</span>
                   </div>
                   <ul>

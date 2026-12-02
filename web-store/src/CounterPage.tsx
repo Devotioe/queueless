@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { createCounterOrder, formatNumber, getMenu, type MenuItem, type Order, type StoreAdmin } from './api'
+import { createCounterOrder, formatNumber, getMenu, normalizePhone, type MenuItem, type Order, type StoreAdmin } from './api'
 import { useI18n } from './i18n'
 
 interface Props {
@@ -12,7 +12,8 @@ export default function CounterPage({ store, onOrdered }: Props) {
   const { t, tError } = useI18n()
   const [menu, setMenu] = useState<MenuItem[]>([])
   const [cart, setCart] = useState<Record<number, number>>({})
-  const [studentId, setStudentId] = useState('')
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
   const [created, setCreated] = useState<Order | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -39,12 +40,14 @@ export default function CounterPage({ store, onOrdered }: Props) {
     setSubmitting(true)
     try {
       const order = await createCounterOrder(store.id, {
-        student_id: studentId.trim() || undefined,
+        name: name.trim() || undefined,
+        phone: phone.trim() || undefined,
         items: lines.map((m) => ({ menu_item_id: m.id, quantity: cart[m.id] })),
       })
       setCreated(order)
       setCart({})
-      setStudentId('')
+      setName('')
+      setPhone('')
       onOrdered()
     } catch (e) {
       setError((e as Error).message)
@@ -113,15 +116,31 @@ export default function CounterPage({ store, onOrdered }: Props) {
           </div>
         ))}
         <label className="field">
-          {t('studentIdOptional')}
-          <input value={studentId} onChange={(e) => setStudentId(e.target.value)} placeholder={t('studentIdPlaceholder')} maxLength={30} />
+          {t('nameOptional')}
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('namePlaceholder')} maxLength={30} />
         </label>
+        <label className="field">
+          {t('phoneOptional')}
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder={t('phonePlaceholder')}
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={20}
+          />
+        </label>
+        {phone.trim() && !normalizePhone(phone) && <p className="error">{t('phoneInvalid')}</p>}
         {error && <p className="error">{tError(error)}</p>}
         <div className="row">
           <button className="preset" onClick={() => setCart({})} disabled={lines.length === 0}>
             {t('clear')}
           </button>
-          <button className="primary" disabled={lines.length === 0 || submitting || !store.is_open} onClick={submit}>
+          <button
+            className="primary"
+            disabled={lines.length === 0 || submitting || !store.is_open || Boolean(phone.trim() && !normalizePhone(phone))}
+            onClick={submit}
+          >
             {submitting ? t('submitting') : t('createOrder', { n: total })}
           </button>
         </div>

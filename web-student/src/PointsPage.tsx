@@ -1,26 +1,28 @@
 import { useEffect, useState } from 'react'
-import { formatTime, getPoints, type PointsSummary } from './api'
+import { formatTime, getPoints, normalizePhone, type PointsSummary } from './api'
 import { useI18n } from './i18n'
 
 interface Props {
-  studentId: string
-  onStudentIdChange: (id: string) => void
+  name: string
+  phone: string
+  onNameChange: (name: string) => void
+  onPhoneChange: (phone: string) => void
   onBack: () => void
 }
 
-export default function PointsPage({ studentId, onStudentIdChange, onBack }: Props) {
+export default function PointsPage({ name, phone, onNameChange, onPhoneChange, onBack }: Props) {
   const { t, tError, lang } = useI18n()
   const [summary, setSummary] = useState<PointsSummary | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const id = studentId.trim()
-    if (!id) {
+    const normalized = normalizePhone(phone)
+    if (!normalized) {
       setSummary(null)
       return
     }
     const timer = setTimeout(() => {
-      getPoints(id)
+      getPoints(normalized)
         .then((data) => {
           setSummary(data)
           setError('')
@@ -28,7 +30,7 @@ export default function PointsPage({ studentId, onStudentIdChange, onBack }: Pro
         .catch((e: Error) => setError(e.message))
     }, 300)
     return () => clearTimeout(timer)
-  }, [studentId])
+  }, [phone])
 
   const reasonLabel = (reason: string) =>
     reason === 'order_completed' ? t('reason.order_completed') : reason === 'eta_feedback' ? t('reason.eta_feedback') : reason
@@ -39,10 +41,24 @@ export default function PointsPage({ studentId, onStudentIdChange, onBack }: Pro
         {t('back')}
       </button>
       <h2>{t('pointsTitle')}</h2>
-      <label className="field">
-        {t('studentId')}
-        <input value={studentId} onChange={(e) => onStudentIdChange(e.target.value)} placeholder={t('studentIdPlaceholder')} maxLength={30} />
-      </label>
+      <div className="grid2">
+        <label className="field">
+          {t('name')}
+          <input value={name} onChange={(e) => onNameChange(e.target.value)} placeholder={t('namePlaceholder')} maxLength={30} />
+        </label>
+        <label className="field">
+          {t('phone')}
+          <input
+            value={phone}
+            onChange={(e) => onPhoneChange(e.target.value)}
+            placeholder={t('phonePlaceholder')}
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={20}
+          />
+        </label>
+      </div>
+      {phone.trim() && !normalizePhone(phone) && <p className="error">{t('phoneInvalid')}</p>}
       <p className="muted small">{t('loginLater')}</p>
       {error && <p className="error">{tError(error)}</p>}
       {summary && (

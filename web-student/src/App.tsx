@@ -4,6 +4,7 @@ import StoreDetailPage from './StoreDetailPage'
 import OrderStatusPage from './OrderStatusPage'
 import PointsPage from './PointsPage'
 import Settings from './Settings'
+import { getMyOrders, normalizePhone } from './api'
 import { useI18n } from './i18n'
 
 // 畫面：店家列表 → 店家詳細（看佇列 / 點餐）→ 訂單狀態（取餐號碼、前面幾張、預計時間、取餐後回饋）；另有「我的點數」
@@ -14,8 +15,9 @@ type View =
   | { name: 'order'; orderId: number }
   | { name: 'points' }
 
-const STUDENT_ID_KEY = 'queueless.studentId'
-const MY_ORDERS_KEY = 'queueless.myOrders.v2'
+const NAME_KEY = 'queueless.customerName'
+const PHONE_KEY = 'queueless.phone'
+const MY_ORDERS_KEY = 'queueless.myOrders.v3'
 
 // 記住「我的訂單」：訂單 id（查詢用）+ 取餐號碼 + 店名（顯示用）
 export interface MyOrder {
@@ -36,13 +38,27 @@ function loadMyOrders(): MyOrder[] {
 export default function App() {
   const { t } = useI18n()
   const [view, setView] = useState<View>({ name: 'stores' })
-  // TODO（之後的階段）：改成學校 Google 帳號登入，現在先讓學生自己輸入學號
-  const [studentId, setStudentId] = useState(() => localStorage.getItem(STUDENT_ID_KEY) ?? '')
-  // 把下過的訂單編號存在瀏覽器（localStorage），重新整理頁面也不會忘記
+  // TODO（之後的階段）：改成學校 Google 帳號登入，現在先讓學生自己輸入姓名和手機
+  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
+  const [phone, setPhone] = useState(() => localStorage.getItem(PHONE_KEY) ?? '')
+  // 把下過的訂單編號存在瀏覽器（localStorage），重新整理頁面也不會忘記；有手機時也會從後端再抓一次
   const [myOrders, setMyOrders] = useState<MyOrder[]>(loadMyOrders)
 
-  useEffect(() => localStorage.setItem(STUDENT_ID_KEY, studentId), [studentId])
+  useEffect(() => localStorage.setItem(NAME_KEY, name), [name])
+  useEffect(() => localStorage.setItem(PHONE_KEY, phone), [phone])
   useEffect(() => localStorage.setItem(MY_ORDERS_KEY, JSON.stringify(myOrders)), [myOrders])
+  useEffect(() => {
+    // 用手機號碼向後端查「我的訂單」，這樣換裝置只要記得手機就能找回
+    const normalized = normalizePhone(phone)
+    if (!normalized) return
+    getMyOrders(normalized)
+      .then((orders) =>
+        setMyOrders(
+          orders.map((o) => ({ id: o.id, number: o.pickup_number, store: o.store_name })).slice(0, 10),
+        ),
+      )
+      .catch(() => {})
+  }, [phone])
   useEffect(() => {
     if (view.name !== 'order') document.title = t('appTitle')
   }, [view.name, t])
@@ -70,8 +86,10 @@ export default function App() {
         {view.name === 'store' && (
           <StoreDetailPage
             storeId={view.storeId}
-            studentId={studentId}
-            onStudentIdChange={setStudentId}
+            name={name}
+            phone={phone}
+            onNameChange={setName}
+            onPhoneChange={setPhone}
             onBack={() => setView({ name: 'stores' })}
             onOrdered={(order) => {
               const mine = { id: order.id, number: order.pickup_number, store: order.store_name }
@@ -82,7 +100,13 @@ export default function App() {
         )}
         {view.name === 'order' && <OrderStatusPage orderId={view.orderId} onBack={() => setView({ name: 'stores' })} />}
         {view.name === 'points' && (
-          <PointsPage studentId={studentId} onStudentIdChange={setStudentId} onBack={() => setView({ name: 'stores' })} />
+          <PointsPage
+            name={name}
+            phone={phone}
+            onNameChange={setName}
+            onPhoneChange={setPhone}
+            onBack={() => setView({ name: 'stores' })}
+          />
         )}
       </main>
     </div>

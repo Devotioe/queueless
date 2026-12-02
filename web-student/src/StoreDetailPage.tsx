@@ -5,13 +5,15 @@ import { useI18n } from './i18n'
 
 interface Props {
   storeId: number
-  studentId: string
-  onStudentIdChange: (id: string) => void
+  name: string
+  phone: string
+  onNameChange: (name: string) => void
+  onPhoneChange: (phone: string) => void
   onBack: () => void
   onOrdered: (order: Order) => void
 }
 
-export default function StoreDetailPage({ storeId, studentId, onStudentIdChange, onBack, onOrdered }: Props) {
+export default function StoreDetailPage({ storeId, name, phone, onNameChange, onPhoneChange, onBack, onOrdered }: Props) {
   const { t, tError } = useI18n()
   const [store, setStore] = useState<StoreDetail | null>(null)
   const [error, setError] = useState('')
@@ -80,7 +82,14 @@ export default function StoreDetailPage({ storeId, studentId, onStudentIdChange,
             )}
           </div>
 
-          <OrderSection store={store} studentId={studentId} onStudentIdChange={onStudentIdChange} onOrdered={onOrdered} />
+          <OrderSection
+            store={store}
+            name={name}
+            phone={phone}
+            onNameChange={onNameChange}
+            onPhoneChange={onPhoneChange}
+            onOrdered={onOrdered}
+          />
         </>
       )}
     </section>

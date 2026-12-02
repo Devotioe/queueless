@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
-import { createOrder, getMenu, type MenuItem, type Order, type Store } from './api'
+import { createOrder, getMenu, normalizePhone, type MenuItem, type Order, type Store } from './api'
 import { useI18n } from './i18n'
 
 interface Props {
   store: Store
-  studentId: string
-  onStudentIdChange: (id: string) => void
+  name: string
+  phone: string
+  onNameChange: (name: string) => void
+  onPhoneChange: (phone: string) => void
   onOrdered: (order: Order) => void
 }
 
 const POINTS_PER_ORDER = 5 // 跟後端 config.POINTS_PER_ORDER 一樣，只是顯示用
 
-// 線上點餐：選餐點 → 輸入學號 → 送出，後端會給一個取餐號碼（跟現場櫃台同一組號碼）
-export default function OrderSection({ store, studentId, onStudentIdChange, onOrdered }: Props) {
+// 線上點餐：選餐點 → 輸入姓名和手機 → 送出，後端會給一個取餐號碼（跟現場櫃台同一組號碼）
+export default function OrderSection({ store, name, phone, onNameChange, onPhoneChange, onOrdered }: Props) {
   const { t, tError } = useI18n()
   const [menu, setMenu] = useState<MenuItem[]>([])
   // 購物車：key 是餐點 id，value 是數量
@@ -43,7 +45,8 @@ export default function OrderSection({ store, studentId, onStudentIdChange, onOr
     try {
       const order = await createOrder({
         store_id: store.id,
-        student_id: studentId.trim(),
+        name: name.trim(),
+        phone,
         items: Object.entries(cart).map(([id, quantity]) => ({ menu_item_id: Number(id), quantity })),
       })
       setCart({})
@@ -80,18 +83,31 @@ export default function OrderSection({ store, studentId, onStudentIdChange, onOr
           )}
         </div>
       ))}
-      <label className="field">
-        {t('studentId')}
-        <input
-          value={studentId}
-          onChange={(e) => onStudentIdChange(e.target.value)}
-          placeholder={t('studentIdPlaceholder')}
-          maxLength={30}
-        />
-      </label>
-      <p className="muted small">{t('studentIdHint', { n: POINTS_PER_ORDER })}</p>
+      <div className="grid2">
+        <label className="field">
+          {t('name')}
+          <input value={name} onChange={(e) => onNameChange(e.target.value)} placeholder={t('namePlaceholder')} maxLength={30} />
+        </label>
+        <label className="field">
+          {t('phone')}
+          <input
+            value={phone}
+            onChange={(e) => onPhoneChange(e.target.value)}
+            placeholder={t('phonePlaceholder')}
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={20}
+          />
+        </label>
+      </div>
+      {phone.trim() && !normalizePhone(phone) && <p className="error">{t('phoneInvalid')}</p>}
+      <p className="muted small">{t('contactHint', { n: POINTS_PER_ORDER })}</p>
       {error && <p className="error">{tError(error)}</p>}
-      <button className="primary" disabled={!store.is_open || !hasItems || !studentId.trim() || submitting} onClick={submit}>
+      <button
+        className="primary"
+        disabled={!store.is_open || !hasItems || !name.trim() || !normalizePhone(phone) || submitting}
+        onClick={submit}
+      >
         {submitting ? t('submitting') : t('placeOrder', { n: total })}
       </button>
     </div>
