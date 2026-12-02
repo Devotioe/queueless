@@ -98,8 +98,29 @@ SAMPLE_STORES = [
     },
 ]
 
-# 範例訂單的學號（虛構）與點的餐點，輪流使用
-SAMPLE_STUDENT_IDS = [f"114SAMPLE{n:02d}" for n in range(1, 21)]
+# 範例顧客的姓名與手機（虛構），輪流使用
+SAMPLE_CUSTOMERS = [
+    ("陳小美", "0912345678"),
+    ("林志偉", "0922333444"),
+    ("黃雅婷", "0933123456"),
+    ("張家豪", "0955678901"),
+    ("吳佩珊", "0966789012"),
+    ("劉冠宇", "0977890123"),
+    ("蔡佳玲", "0988901234"),
+    ("周建宏", "0911002233"),
+    ("許雅芳", "0922113344"),
+    ("鄭冠廷", "0933224455"),
+    ("謝怡君", "0955335566"),
+    ("馮俊傑", "0966446677"),
+    ("蘇欣怡", "0977557788"),
+    ("葉宗翰", "0988668899"),
+    ("羅佳慧", "0911778899"),
+    ("高子軒", "0922889900"),
+    ("江筱琪", "0933990011"),
+    ("馬志成", "0955001122"),
+    ("韓雨婷", "0966112233"),
+    ("曾柏翰", "0977223344"),
+]
 
 
 def build_orders(store: Store, queue: tuple, now) -> tuple[list[Order], list[OrderFeedback]]:
@@ -115,17 +136,17 @@ def build_orders(store: Store, queue: tuple, now) -> tuple[list[Order], list[Ord
     orders: list[Order] = []
     for idx, status in enumerate(statuses):
         number = idx + 1
-        # 每 3 張有 1 張是櫃台點的；櫃台客人一半有報學號
+        # 每 3 張有 1 張是櫃台點的；櫃台客人一半不留姓名和手機（現場沒報）
         source = OrderSource.counter if number % 3 == 0 else OrderSource.online
-        student_id = SAMPLE_STUDENT_IDS[(store.id * 3 + idx) % len(SAMPLE_STUDENT_IDS)]
+        name, phone = SAMPLE_CUSTOMERS[(store.id * 3 + idx) % len(SAMPLE_CUSTOMERS)]
         if source == OrderSource.counter and number % 2 == 1:
-            student_id = None
+            name, phone = None, None
         created = now - timedelta(minutes=(total - idx) * 3 + 1)  # 越前面的號碼越早下單
         item = menu[idx % len(menu)]
         qty = 2 if idx % 4 == 3 else 1
         order = Order(
             store_id=store.id, source=source, business_date=business_date(now), pickup_number=number,
-            student_id=student_id, status=status, total_price=item.price * qty,
+            customer_name=name, phone=phone, status=status, total_price=item.price * qty,
             created_at=created, updated_at=created,
             initial_wait_minutes=prep * 2, initial_estimated_ready_at=created + timedelta(minutes=prep * 2),
         )
@@ -177,14 +198,14 @@ def seed() -> None:
             # 回饋掛在「已取餐」的訂單上，並給點數（跟真的回饋一樣）
             done_orders = [o for o in orders if o.status == OrderStatus.picked_up]
             for order in done_orders:
-                if order.student_id:
-                    session.add(PointEntry(student_id=order.student_id, delta=config.POINTS_PER_ORDER,
+                if order.phone:
+                    session.add(PointEntry(phone=order.phone, delta=config.POINTS_PER_ORDER,
                                            reason="order_completed", order_id=order.id, created_at=order.picked_up_at))
             for fb, order in zip(feedbacks, reversed(done_orders)):
                 fb.order_id = order.id
-                if order.student_id:
+                if order.phone:
                     fb.points_awarded = config.POINTS_PER_FEEDBACK
-                    session.add(PointEntry(student_id=order.student_id, delta=config.POINTS_PER_FEEDBACK,
+                    session.add(PointEntry(phone=order.phone, delta=config.POINTS_PER_FEEDBACK,
                                            reason="eta_feedback", order_id=order.id, created_at=fb.created_at))
                 session.add(fb)
             order_count += len(orders)

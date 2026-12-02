@@ -2,7 +2,7 @@
 routers/store.py —— 店家端會用到的 API。網址都以 /store/{store_id}/... 開頭。
 
 店家可以：暫停 / 開始接單、調整每單製作分鐘、在櫃台幫現場客人點餐（和線上訂單共用號碼）、
-推進訂單狀態（已下單 → 製作中 → 可取餐 → 已取餐），並看「預估準不準」的回饋統計。
+推進訂單狀態（已下單 → 製作中 → 可取餐；「已取餐」學生或店家誰先按都算數），並看「預估準不準」的回饋統計。
 
 TODO（之後的階段）：加上店家登入驗證，確認「你真的是這家店」。
      ⚠️ 現在任何人都能操作任何一家店，只適合開發測試。
@@ -24,7 +24,8 @@ from app.models import (
     StoreOpenUpdate,
     StorePrepUpdate,
 )
-from app.services import advance_order, create_order, order_to_read, store_to_admin
+from app.phone import normalize_name, normalize_phone
+from app.services import advance_order, create_order, mark_picked_up, order_to_read, store_to_admin
 
 # prefix：這個 router 裡所有網址前面都會自動加上 /store/{store_id}
 router = APIRouter(prefix="/store/{store_id}", tags=["店家端 Store"])
@@ -86,17 +87,22 @@ def list_orders(
 
 @router.post("/orders", response_model=OrderRead, status_code=201)
 def create_counter_order(store_id: int, data: CounterOrderCreate, session: Session = Depends(get_session)):
-    """櫃台點餐：店家幫現場客人點，回傳取餐號碼（跟線上訂單同一組號碼）。學號選填，有填才集點。"""
+    """櫃台點餐：店家幫現場客人點，回傳取餐號碼（跟線上訂單同一組號碼）。姓名和手機都選填，有填手機才集點。"""
     store = get_store_or_404(store_id, session)
-    order = create_order(session, store, OrderSource.counter, data.student_id, data.items)
+    name = normalize_name(data.name, required=False)
+    phone = normalize_phone(data.phone, required=False)
+    order = create_order(session, store, OrderSource.counter, name, phone, data.items)
     return order_to_read(session, order)
 
 
 @router.patch("/orders/{order_id}/status", response_model=OrderRead)
 def update_order_status(store_id: int, order_id: int, data: OrderStatusUpdate, session: Session = Depends(get_session)):
-    """更新訂單狀態，只能往下一步走：pending → preparing → ready → picked_up（取餐完成時自動加點）"""
+    """更新訂單狀態。店家可以把單往前推：pending → preparing → ready；
+    「已取餐」學生或店家都可以按，誰先按都算數（有留手機就加點）。"""
     get_store_or_404(store_id, session)
     order = session.get(Order, order_id)
     if order is None or order.store_id != store_id:
         raise HTTPException(status_code=404, detail="這家店沒有這張訂單")
+    if data.status == OrderStatus.picked_up:
+        return order_to_read(session, mark_picked_up(session, order))
     return order_to_read(session, advance_order(session, order, data.status))

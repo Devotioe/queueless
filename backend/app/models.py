@@ -19,7 +19,7 @@ SQLModel 的一個 class 可以同時是：
 並在店家端顯示準確度，不會影響紅綠燈。
 
 TODO（之後的階段）：用學校 Google 帳號登入（@nccu.edu.tw），
-     現在先讓學生自己輸入學號字串 student_id，完全沒有驗證，任何人都能冒用。
+     現在先讓學生自己輸入姓名和手機號碼，完全沒有驗證，任何人都能冒用別人的號碼。
 """
 
 from datetime import datetime, timezone
@@ -116,8 +116,9 @@ class Order(SQLModel, table=True):
     source: OrderSource = Field(default=OrderSource.online, index=True)
     business_date: str = Field(index=True)  # 營業日（台灣時間），例如 "2026-12-02"
     pickup_number: int  # 取餐號碼：每家店每天從 1 開始
-    # 學號：線上預購必填；櫃台點餐選填（有填才能累積點數）
-    student_id: str | None = Field(default=None, index=True)
+    # 姓名、手機：線上預購必填；櫃台點餐兩者都選填（有填手機才能累積點數）
+    customer_name: str | None = Field(default=None, max_length=30)
+    phone: str | None = Field(default=None, index=True, max_length=20)  # 存成 09xxxxxxxx
     status: OrderStatus = Field(default=OrderStatus.pending, index=True)
     total_price: int = 0
     created_at: datetime = Field(default_factory=utc_now)
@@ -164,7 +165,7 @@ class PointEntry(SQLModel, table=True):
     """點數帳本：一行就是一次點數變動。餘額 = 所有 delta 加總。"""
 
     id: int | None = Field(default=None, primary_key=True)
-    student_id: str = Field(index=True)
+    phone: str = Field(index=True)  # 用手機號碼當點數帳本的鍵
     delta: int  # 正數 = 加點，負數 = 扣點（之後做折抵時用）
     reason: str  # 例如 "order_completed"
     order_id: int | None = Field(default=None, foreign_key="order.id")
@@ -241,7 +242,8 @@ class PointEntryRead(SQLModel):
 
 
 class PointsSummary(SQLModel):
-    student_id: str
+    phone: str
+    phone_masked: str
     balance: int
     discount_ntd: int  # 目前點數可以折抵多少錢
     points_per_discount: int
@@ -264,17 +266,19 @@ class OrderItemCreate(SQLModel):
 
 
 class OrderCreate(SQLModel):
-    """學生線上預購：學號必填。"""
+    """學生線上預購：姓名和手機必填（手機是點數和「我的訂單」的識別）。"""
 
     store_id: int
-    student_id: str = Field(min_length=1, max_length=30)
+    name: str = Field(min_length=1, max_length=30)
+    phone: str = Field(min_length=1, max_length=20)
     items: list[OrderItemCreate] = Field(min_length=1)
 
 
 class CounterOrderCreate(SQLModel):
-    """店家櫃台幫現場客人點餐：學號選填（客人報學號才能集點）。"""
+    """店家櫃台幫現場客人點餐：姓名和手機都選填（有填手機才能集點）。"""
 
-    student_id: str | None = Field(default=None, max_length=30)
+    name: str | None = Field(default=None, max_length=30)
+    phone: str | None = Field(default=None, max_length=20)
     items: list[OrderItemCreate] = Field(min_length=1)
 
 
@@ -292,7 +296,9 @@ class OrderRead(SQLModel):
     source: OrderSource
     pickup_number: int
     business_date: str
-    student_id: str | None
+    customer_name: str | None
+    phone_masked: str | None  # 店家看板用，例如 0912-***-678；沒留手機就是 None
+    has_phone: bool  # 有沒有留手機（有的話取餐會加點）
     status: OrderStatus
     total_price: int
     items: list[OrderItemRead]
@@ -309,6 +315,7 @@ class OrderRead(SQLModel):
     points_awarded: int  # 這張訂單拿到的點數（取餐完成 + 回饋）
     feedback_delta_minutes: int | None  # 學生回饋：比預估早（負）/ 晚（正）幾分鐘；None = 還沒回饋
     can_give_feedback: bool  # 已取餐、還沒回饋 → 可以回饋
+    can_confirm_pickup: bool  # 可取餐 → 學生或店家都能按「我已取餐 / 已取餐」
 
 
 class OrderFeedbackCreate(SQLModel):

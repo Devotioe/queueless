@@ -22,6 +22,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, func, select
 
 from app import config
+from app.phone import mask_phone
 from app.models import (
     ACTIVE_STATUSES,
     NEXT_STATUS,
@@ -247,7 +248,9 @@ def order_to_read(session: Session, order: Order) -> OrderRead:
         source=OrderSource(order.source),
         pickup_number=order.pickup_number,
         business_date=order.business_date,
-        student_id=order.student_id,
+        customer_name=order.customer_name,
+        phone_masked=mask_phone(order.phone),
+        has_phone=bool(order.phone),
         status=OrderStatus(order.status),
         total_price=order.total_price,
         items=[
@@ -267,6 +270,7 @@ def order_to_read(session: Session, order: Order) -> OrderRead:
         points_awarded=order_points(session, order.id),
         feedback_delta_minutes=feedback.delta_minutes if feedback else None,
         can_give_feedback=order.status == OrderStatus.picked_up and feedback is None,
+        can_confirm_pickup=order.status == OrderStatus.ready,
     )
 
 
@@ -279,9 +283,15 @@ def next_pickup_number(session: Session, store_id: int, date: str) -> int:
 
 
 def create_order(
-    session: Session, store: Store, source: OrderSource, student_id: str | None, lines: list[OrderItemCreate]
+    session: Session,
+    store: Store,
+    source: OrderSource,
+    customer_name: str | None,
+    phone: str | None,
+    lines: list[OrderItemCreate],
 ) -> Order:
-    """建立訂單（線上和櫃台共用）：檢查菜單、算總價、給取餐號碼、記下當下的預估。"""
+    """建立訂單（線上和櫃台共用）：檢查菜單、算總價、給取餐號碼、記下當下的預估。
+    線上訂單的姓名和手機要在呼叫前先驗證過；櫃台兩者都可以是 None。"""
     if not store.is_open:
         # 409 Conflict：請求本身沒錯，但目前的狀態不允許（店家暫停接單）
         raise HTTPException(status_code=409, detail="這家店目前暫停接單")
@@ -293,7 +303,8 @@ def create_order(
         source=source,
         business_date=date,
         pickup_number=next_pickup_number(session, store.id, date),
-        student_id=(student_id or "").strip() or None,
+        customer_name=customer_name,
+        phone=phone,
         created_at=now,
         updated_at=now,
     )
@@ -322,8 +333,17 @@ def create_order(
     return order
 
 
+def mark_picked_up(session: Session, order: Order) -> Order:
+    """把「可取餐」的訂單標成已取餐。學生和店家都可以按，誰先按都算數；有留手機就加點。"""
+    if OrderStatus(order.status) == OrderStatus.picked_up:
+        raise HTTPException(status_code=409, detail="這張訂單已經取餐了")
+    if OrderStatus(order.status) != OrderStatus.ready:
+        raise HTTPException(status_code=409, detail="餐點做好之後才能取餐")
+    return advance_order(session, order, OrderStatus.picked_up)
+
+
 def advance_order(session: Session, order: Order, new_status: OrderStatus) -> Order:
-    """訂單往下一步：記下時間點；取餐完成時，有學號就自動加點。"""
+    """訂單往下一步：記下時間點；取餐完成時，有留手機就自動加點（學生或店家按都可以）。"""
     current = OrderStatus(order.status)
     expected = NEXT_STATUS.get(current)
     if new_status != expected:
@@ -342,9 +362,9 @@ def advance_order(session: Session, order: Order, new_status: OrderStatus) -> Or
             order.started_at = now
     elif new_status == OrderStatus.picked_up:
         order.picked_up_at = now
-        if order.student_id:
+        if order.phone:
             session.add(
-                PointEntry(student_id=order.student_id, delta=config.POINTS_PER_ORDER, reason="order_completed", order_id=order.id)
+                PointEntry(phone=order.phone, delta=config.POINTS_PER_ORDER, reason="order_completed", order_id=order.id)
             )
     session.add(order)
     session.commit()
@@ -352,7 +372,7 @@ def advance_order(session: Session, order: Order, new_status: OrderStatus) -> Or
     return order
 
 
-def points_balance(session: Session, student_id: str) -> int:
-    """點數餘額 = 帳本裡這位學生所有 delta 的加總。"""
-    statement = select(func.coalesce(func.sum(PointEntry.delta), 0)).where(PointEntry.student_id == student_id)
+def points_balance(session: Session, phone: str) -> int:
+    """點數餘額 = 帳本裡這個手機號碼所有 delta 的加總。"""
+    statement = select(func.coalesce(func.sum(PointEntry.delta), 0)).where(PointEntry.phone == phone)
     return session.exec(statement).one()
