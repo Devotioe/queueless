@@ -124,5 +124,11 @@ cat <<MSG
 MSG
 
 # 任何一個服務掛掉就整組結束，避免 demo 到一半才發現少一個
-wait -n || true
+# macOS 內建 bash 3.2 沒有 wait -n，改成每秒檢查三個服務還在不在
+while :; do
+  for pid in "${PIDS[@]}"; do
+    kill -0 "$pid" 2>/dev/null || break 2
+  done
+  sleep 1
+done
 echo "⚠️ 有服務意外結束了，請看 $LOG_DIR/ 的 log"
