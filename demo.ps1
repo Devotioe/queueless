@@ -147,8 +147,8 @@ function New-LaunchCmd {
   $bat = $LogFile + $suffix
   $content = @(
     '@echo off',
-    'cd /d "{0}"' -f $WorkingDirectory,
-    '"{0}" {1} {2}"{3}" 2>&1' -f $FilePath, ($quotedArgs -join ' '), $redir, $LogFile
+    ('cd /d "{0}"' -f $WorkingDirectory),
+    ('"{0}" {1} {2}"{3}" 2>&1' -f $FilePath, ($quotedArgs -join ' '), $redir, $LogFile)
   )
   $utf8NoBom = New-Object System.Text.UTF8Encoding $false
   [System.IO.File]::WriteAllLines($bat, [string[]]$content, $utf8NoBom)
