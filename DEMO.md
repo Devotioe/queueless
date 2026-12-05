@@ -11,18 +11,13 @@
 
 1. 在專案根目錄執行（第一次會自動安裝套件，需要網路，約 1–2 分鐘）：
 
-   macOS / Linux：
    ```bash
-   ./demo.sh
+   python demo.py
    ```
 
-   Windows（雙擊 `demo.cmd`，或在專案根目錄的 cmd / PowerShell 執行）：
-   ```bat
-   demo.cmd
-   ```
-
-   每次執行都會**重設成乾淨的範例資料**；想保留上一次的資料用 `--keep-data`（Windows 也可用 `-KeepData`）；
-   想讓同一個 Wi-Fi 的手機也能開，用 `--lan`（Windows 也可用 `-Lan`；終端機會印出手機要開的網址）。
+   macOS、Linux、Windows 都是這一個指令（Mac 如果沒有 `python`，改打 `python3 demo.py`）。
+   每次執行都會**重設成乾淨的範例資料**；想保留上一次的資料用 `python demo.py --keep-data`；
+   想讓同一個 Wi-Fi 的手機也能開，用 `python demo.py --lan`（終端機會印出手機要開的網址）。
 2. 開三個瀏覽器視窗：
    - **學生端** http://localhost:5173 ：F12 → 切換裝置工具列 → 手機寬度（約 390px），或直接用手機開。
    - **店家端** http://localhost:5174/?store=6#board ：直接選好 **「大隻佬食堂」**（投影在大螢幕 / 平板）。
@@ -96,10 +91,10 @@
 
 | 狀況 | 處理 |
 | --- | --- |
-| 畫面顯示「無法連到後端」 | 確認終端機的 `./demo.sh` 或 `demo.cmd` 還在跑；看 `.demo-logs/backend.log` |
+| 畫面顯示「無法連到後端」 | 確認終端機的 `python demo.py` 還在跑；看 `.demo-logs/backend.log` |
 | 啟動時說 port 被占用 | 上一次的 demo 沒關乾淨，關掉那個終端機（或 Ctrl+C）再重跑 |
-| 後端 log 說「資料庫是舊版格式」 | 用 `./demo.sh` 或 `demo.cmd`（不要加 `--keep-data`）重建範例資料 |
-| 資料被玩亂了 / 號碼和腳本對不上 | Ctrl+C 後重新 `./demo.sh` 或 `demo.cmd`（會重設範例資料，號碼從 011 開始） |
+| 後端 log 說「資料庫是舊版格式」 | 用 `python demo.py`（不要加 `--keep-data`）重建範例資料 |
+| 資料被玩亂了 / 號碼和腳本對不上 | Ctrl+C 後重新 `python demo.py`（會重設範例資料，號碼從 011 開始） |
 | 叫號螢幕空白 | 網址要帶店家：`http://localhost:5174/?store=6#calling` |
 | 想重置姓名、手機 / 語言 / 我的訂單 | 開發者工具 → Application → Local Storage → 清除 `queueless.*` |
 | 沒網路 | 第一次安裝套件需要網路；裝好之後 demo 本身完全離線可跑 |

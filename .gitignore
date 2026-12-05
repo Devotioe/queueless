@@ -22,5 +22,5 @@ deno.lock
 .vscode/
 .idea/
 
-# demo.sh / demo.cmd 的 log
+# demo.py 的 log
 .demo-logs/

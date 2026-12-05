@@ -36,7 +36,7 @@ def create_db_and_tables() -> None:
 
     columns = {c["name"] for c in inspect(engine).get_columns("order")}
     if "pickup_number" not in columns or "phone" not in columns:
-        raise RuntimeError("資料庫是舊版格式，請在 backend/ 執行 `python seed.py` 重建（或直接重跑 ./demo.sh）")
+        raise RuntimeError("資料庫是舊版格式，請在 backend/ 執行 `python seed.py` 重建（或直接重跑 `python demo.py`）")
 
 
 def get_session() -> Generator[Session, None, None]:

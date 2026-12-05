@@ -22,9 +22,7 @@
 
 ```
 queueless/
-├── demo.sh           一鍵啟動 demo（macOS / Linux；見 DEMO.md）
-├── demo.cmd          Windows 一鍵啟動（可雙擊；會執行 demo.ps1）
-├── demo.ps1          demo.cmd 呼叫的 Windows PowerShell 5.1 腳本
+├── demo.py           一鍵啟動 demo（macOS / Linux / Windows 通用；見 DEMO.md）
 ├── DEMO.md           4–5 分鐘課堂 demo 腳本
 ├── backend/          後端：Python + FastAPI + SQLite（資料和邏輯都在這）
 │   ├── app/
@@ -76,25 +74,15 @@ queueless/
 
 ## 最快的方式：一鍵啟動
 
-**macOS / Linux**
+**macOS、Linux、Windows 都用同一個指令**。需要 Python 3.10+ 和 Node.js 18+（不用再裝別的）。在專案資料夾執行：
 
 ```bash
-./demo.sh            # 重設範例資料，啟動後端 + 兩個前端（Ctrl+C 全部關掉）
-./demo.sh --keep-data
-./demo.sh --lan      # 同一個 Wi-Fi 的手機也能連
+python demo.py              # 重設範例資料，啟動後端 + 兩個前端（Ctrl+C 全部關掉）
+python demo.py --keep-data  # 保留現有資料庫
+python demo.py --lan        # 同一個 Wi-Fi 的手機也能連
 ```
 
-macOS 內建的 bash 3.2 也能跑。
-
-**Windows**（需要 Python 3.10+、Node.js 18+）：在專案資料夾雙擊 `demo.cmd`，或在 cmd / PowerShell 執行：
-
-```bat
-demo.cmd             # 重設範例資料，啟動後端 + 兩個前端（Ctrl+C 或關閉視窗全部關掉）
-demo.cmd --keep-data
-demo.cmd --lan       # 同一個 Wi-Fi 的手機也能連
-```
-
-`-KeepData`、`-Lan` 分別和 `--keep-data`、`--lan` 相同。學生端會用預設瀏覽器自動打開。課堂 demo 流程請看 [DEMO.md](DEMO.md)。
+Mac 如果沒有 `python` 這個指令，改打 `python3 demo.py`。第一次執行會自動安裝套件（需要網路），學生端會用預設瀏覽器自動打開。課堂 demo 流程請看 [DEMO.md](DEMO.md)。
 
 ## 第一次執行（一步一步來）
 
@@ -162,9 +150,9 @@ npm run build       # 打包成正式版（輸出到 dist/）
 
 前端預設連「目前網頁的主機 + :8000」（電腦上就是 `localhost:8000`，手機用電腦 IP 開就會連電腦 IP:8000）。要改的話，在 `web-student/` 或 `web-store/` 裡把 `.env.example` 複製成 `.env`，修改 `VITE_API_BASE_URL`，再重新 `npm run dev`。
 
-用手機測試（同一個 Wi-Fi）：執行 `./demo.sh --lan` 或 `demo.cmd --lan`，開它印出來的網址。後端的 CORS 已經允許區網 IP（192.168.x.x / 10.x.x.x / 172.16–31.x.x）的 5173 / 5174。
+用手機測試（同一個 Wi-Fi）：執行 `python demo.py --lan`，開它印出來的網址。後端的 CORS 已經允許區網 IP（192.168.x.x / 10.x.x.x / 172.16–31.x.x）的 5173 / 5174。
 
-> 從舊版（學生回報排隊）升級？資料庫格式變了，請執行一次 `python seed.py`（或直接 `./demo.sh` / `demo.cmd`）重建。
+> 從舊版（學生回報排隊）升級？資料庫格式變了，請執行一次 `python seed.py`（或直接 `python demo.py`）重建。
 
 ---
 

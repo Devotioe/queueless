@@ -22,9 +22,7 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 
 ```
 queueless/
-├── demo.sh           One command to start everything for a demo (macOS / Linux; see DEMO.md)
-├── demo.cmd          Windows one-command launcher (double-clickable; runs demo.ps1)
-├── demo.ps1          Windows PowerShell 5.1 script used by demo.cmd
+├── demo.py           One command to start everything for a demo (macOS / Linux / Windows; see DEMO.md)
 ├── DEMO.md           4–5 minute classroom demo script (Traditional Chinese)
 ├── backend/          Backend: Python + FastAPI + SQLite (all data and logic live here)
 │   ├── app/
@@ -76,25 +74,15 @@ All of these numbers live in `backend/app/config.py` and can be tuned.
 
 ## Quick start (one command)
 
-**macOS / Linux**
+The same command works on **macOS, Linux and Windows**. It needs Python 3.10+ and Node.js 18+ (nothing else to install). Run it from the project folder:
 
 ```bash
-./demo.sh            # reset sample data, start backend + both apps (Ctrl+C stops all)
-./demo.sh --keep-data
-./demo.sh --lan      # also reachable from phones on the same Wi-Fi
+python demo.py              # reset sample data, start backend + both apps (Ctrl+C stops all)
+python demo.py --keep-data  # keep the existing database
+python demo.py --lan        # also reachable from phones on the same Wi-Fi
 ```
 
-Works with macOS's built-in bash 3.2.
-
-**Windows** (Python 3.10+, Node.js 18+): double-click `demo.cmd`, or run it from Command Prompt / PowerShell in the project folder:
-
-```bat
-demo.cmd             # reset sample data, start backend + both apps (Ctrl+C or close the window stops all)
-demo.cmd --keep-data
-demo.cmd --lan       # also reachable from phones on the same Wi-Fi
-```
-
-`-KeepData` and `-Lan` work the same as `--keep-data` and `--lan`. The student page opens in your default browser. See [DEMO.md](DEMO.md) for the classroom demo script.
+If your Mac has no `python` command, use `python3 demo.py` instead. The first run installs packages automatically (internet needed), and the student page opens in your default browser. See [DEMO.md](DEMO.md) for the classroom demo script.
 
 ## First run (step by step)
 
@@ -162,9 +150,9 @@ npm run build       # Production build (output in dist/)
 
 By default the frontends call port 8000 on the same host the page was opened from (`localhost` on your computer, or the computer's LAN IP on a phone). To override it, copy `.env.example` to `.env` in `web-student/` or `web-store/`, edit `VITE_API_BASE_URL`, and rerun `npm run dev`.
 
-Testing on a phone (same Wi-Fi): run `./demo.sh --lan` or `demo.cmd --lan` and open the URLs it prints. The backend already allows private LAN origins (192.168.x.x / 10.x.x.x / 172.16–31.x.x) on ports 5173/5174 for CORS.
+Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it prints. The backend already allows private LAN origins (192.168.x.x / 10.x.x.x / 172.16–31.x.x) on ports 5173/5174 for CORS.
 
-> Upgrading from the old version (student queue reports)? The database format changed: run `python seed.py` (or `./demo.sh` / `demo.cmd`) once to rebuild it.
+> Upgrading from the old version (student queue reports)? The database format changed: run `python seed.py` (or `python demo.py`) once to rebuild it.
 
 ---
 
