@@ -6,7 +6,7 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 
 - 🧾 **Online orders and walk-in counter orders share one queue**: each shop gets **one pickup-number sequence per day** (001, 002, …), whether the order came from a student's phone or the counter
 - 🟢🟡🔴 Each shop's traffic light comes **only from that number queue**: unfinished orders × minutes per order (under 10 min green, 10–20 yellow, over 20 red). Students no longer report queue lengths
-- 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**, and gets a 🔔 when the food is ready
+- 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**. When the food just becomes ready, a toast slides down from the top: **Your order is ready!** (the tab title also changes). Tapping the toast opens the order
 - ⏱ After pickup, students say whether it felt **earlier, on time, or later than estimated**, then pick **how many minutes** from a dropdown (1–10, 15, 20, 25, 30). They can also tap **Skip** if they do not want to report; skipped answers are ignored by calibration. This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
 - ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone.
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
@@ -135,7 +135,7 @@ Open <http://localhost:5174> and pick a store in the top-right corner.
 1. Student app: open 「大隻佬食堂」 → add 牛肉麵 → enter a name and mobile number (e.g. 陳小美 / 0912-345-678) → place the order → you get a pickup number, orders ahead and a ready time
 2. Store app (pick 「大隻佬食堂」 top right) → 「🧾 櫃台點餐」: tap a few items → create order → a big number appears for the walk-in customer (the next number after yours)
 3. 「📋 訂單看板」: online and counter orders are in one queue. Press 「開始製作」 → 「做好了（叫號）」 on the earlier orders; the student's "orders ahead" goes down
-4. Press 「做好了（叫號）」 on the student's order → the student sees 🔔 and a 「我已取餐」 button; the number shows on 「📣 叫號螢幕」. Either the student or the store can press 「我已取餐 / 已取餐」 (whichever is first counts) → +5 points if a mobile number was given. The number then leaves the calling screen.
+4. Press 「做好了（叫號）」 on the student's order → a **Your order is ready!** toast slides down from the top of the student app (auto-dismisses after about 6 seconds), the order page shows a yellow banner and a 「我已取餐」 button, and the number appears on 「📣 叫號螢幕」. Either the student or the store can press 「我已取餐 / 已取餐」 (whichever is first counts) → +5 points if a mobile number was given. The number then leaves the calling screen.
 5. On the student's order page, tap 晚 2 (or 早 2 / 準 …) → +3 points; the store sees updated accuracy stats
 6. Tap ⚙️ in either app to switch between 繁體中文 and English
 

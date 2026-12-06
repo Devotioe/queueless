@@ -3,6 +3,7 @@ import StoreList from './StoreList'
 import StoreDetailPage from './StoreDetailPage'
 import OrderStatusPage from './OrderStatusPage'
 import PointsPage from './PointsPage'
+import ReadyToast from './ReadyToast'
 import Settings from './Settings'
 import { getMyOrders, normalizePhone } from './api'
 import { useI18n } from './i18n'
@@ -74,6 +75,8 @@ export default function App() {
         </button>
         <Settings />
       </header>
+
+      <ReadyToast phone={phone} myOrders={myOrders} onOpenOrder={(orderId) => setView({ name: 'order', orderId })} />
 
       <main>
         {view.name === 'stores' && (
