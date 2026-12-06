@@ -1,0 +1,23 @@
+# Render 部署設定（Blueprint）：在 Render 選 New → Blueprint，指到這個 repo 就會照這裡建立後端。
+# 前端（web-student / web-store）部署在 Vercel，見 README「部署（免費方案）」。
+services:
+  - type: web
+    name: queueless-api
+    runtime: python
+    plan: free
+    # 跟 Supabase 專案放同一區（ap-southeast-1 = 新加坡），每次查資料庫才不用繞遠路
+    region: singapore
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      # Supabase 的 Session pooler 連線網址（postgresql://...），在 Render 後台填，不要寫進 repo
+      - key: DATABASE_URL
+        sync: false
+      # Supabase 專案網址，例如 https://abcd1234.supabase.co（設定後就會啟用政大 Google 登入）
+      - key: SUPABASE_URL
+        sync: false
+      # 兩個前端的網址，用逗號分隔，例如 https://queueless-student.vercel.app,https://queueless-store.vercel.app
+      - key: CORS_ORIGINS
+        sync: false

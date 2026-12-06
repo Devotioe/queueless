@@ -12,8 +12,8 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with name + mobile number (not a student ID)
 
-> ⚠️ This is an MVP (minimum viable product) with **no login**: students type their **name and Taiwan mobile number** (09xxxxxxxx) and stores pick themselves from a list. The store board shows the name and a masked number (e.g. 0912-***-678).
-> School Google account login comes later (see TODO below).
+> ⚠️ Locally (`python demo.py`) there is **no login**: students type their **name and Taiwan mobile number** (09xxxxxxxx) and stores pick themselves from a list. The store board shows the name and a masked number (e.g. 0912-***-678).
+> When deployed with Supabase, **NCCU Google sign-in** (@g.nccu.edu.tw only) turns on: students order and see points with their school account, and each store can only be managed by its owner (school account or regular Gmail) (see "Deploying").
 > Shop names and locations in `seed.py` are **real NCCU-area businesses**. Menu items follow published menus where we could find them; **some prices are demo estimates**. Orders, queues and feedback are **made-up sample data** for demos, not real wait times.
 
 ---
@@ -24,7 +24,8 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 queueless/
 ├── demo.py           One command to start everything for a demo (macOS / Linux / Windows; see DEMO.md)
 ├── DEMO.md           4–5 minute classroom demo script (Traditional Chinese)
-├── backend/          Backend: Python + FastAPI + SQLite (all data and logic live here)
+├── render.yaml       Render deploy config for the backend (see "Deploying")
+├── backend/          Backend: Python + FastAPI + SQLite locally / PostgreSQL when deployed (all data and logic live here)
 │   ├── app/
 │   │   ├── main.py        Entry point: creates the FastAPI app, sets up CORS, mounts routers
 │   │   ├── config.py      Every tunable number (crowd thresholds, default prep minutes, points, feedback calibration)
@@ -156,6 +157,75 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 
 ---
 
+## Deploying (free tiers)
+
+| Part | Service | Notes |
+| --- | --- | --- |
+| Database | [Supabase](https://supabase.com) (PostgreSQL) | Free projects pause after 7 days without activity; resume them from the dashboard |
+| Backend | [Render](https://render.com) free web service | Sleeps after 15 min idle; the first request then takes about a minute. Open the site before a demo |
+| Frontends | [Vercel](https://vercel.com) | One project per app |
+
+Locally nothing changes: without `DATABASE_URL` the backend keeps using SQLite.
+
+1. **Supabase**: create a project. Under **Connect**, copy the **Session pooler** connection string (`postgresql://...`, port 5432). Render cannot reach the direct connection, which is IPv6 only.
+2. **Load sample data** into it once, from `backend/` with the venv active (⚠️ wipes that database):
+   ```bash
+   DATABASE_URL="postgresql://..." python seed.py
+   ```
+3. **Render**: New → Blueprint → pick this repo. `render.yaml` creates `queueless-api`. Fill in `DATABASE_URL` (step 1). Leave `CORS_ORIGINS` for step 5.
+4. **Vercel**: import the repo twice, with **Root Directory** `web-student` and then `web-store`. In each, set the environment variable `VITE_API_BASE_URL` to the Render URL (e.g. `https://queueless-api.onrender.com`).
+5. Back on Render, set `CORS_ORIGINS` to both Vercel URLs, comma-separated (e.g. `https://queueless-student.vercel.app,https://queueless-store.vercel.app`).
+
+Never commit connection strings: they go in the services' dashboards only.
+
+### NCCU Google sign-in
+
+Sign-in turns on when the backend has `SUPABASE_URL` and the frontends have `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`. Leave them empty and everything works without login, as it does locally.
+
+- The store list (traffic lights) and the calling screen stay public.
+- Students sign in to order, confirm pickup, give feedback and see points. Their name and email come from the Google account, so there is no name or phone form.
+- A store can only be managed by the account in its `owner_email` column. Owners can use a school account or any regular Google account (e.g. Gmail); a non-school account can sign in only once it is set as a store owner, and it cannot order online. The counter can still take an optional phone number for walk-in customers.
+
+One-time setup (about 15 minutes):
+
+1. **Google Cloud Console** → APIs & Services:
+   - **OAuth consent screen** (Google Auth Platform → Audience): user type **External** (Internal would block shop owners' Gmail accounts), then **Publish app**. While it is in "Testing", only listed test users can sign in. The email and profile scopes need no Google review.
+   - **Credentials** → Create OAuth client ID → Web application. Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback` (shown on Supabase's Google provider page).
+2. **Supabase** → Authentication → Sign In / Providers → **Google**: enable it and paste the client ID and secret.
+3. **Supabase** → Authentication → URL Configuration: set **Site URL** to the student app's Vercel URL, and add both Vercel URLs to **Redirect URLs** (add `http://localhost:5173` and `http://localhost:5174` too to test locally).
+4. **Render**: set `SUPABASE_URL` to `https://<project-ref>.supabase.co`.
+5. **Vercel** (both projects): set `VITE_SUPABASE_URL` (same URL) and `VITE_SUPABASE_ANON_KEY` (Supabase → Project Settings → API Keys, the anon / publishable key), then redeploy.
+
+The backend checks sign-ins with the project's public JWT signing keys, which new Supabase projects use by default. An older project still on the legacy JWT secret must first switch under Project Settings → JWT Keys.
+
+**Making someone a store owner**: Supabase → Table Editor → `store` → type their Google account email (`@g.nccu.edu.tw` or Gmail) into that row's `owner_email`. One account can own several stores; clear the cell to remove access. After signing in, the store app only lists that account's stores.
+
+### Testing sign-in on your own computer
+
+`python demo.py` never needs login. To try the real sign-in against the team's Supabase project, ask the project admin for the values **privately** (never post them in a group chat or commit them), then:
+
+1. `backend/.env`:
+   ```
+   DATABASE_URL=postgresql://...     # Supabase → Connect → Session pooler
+   SUPABASE_URL=https://<project-ref>.supabase.co
+   ```
+   Start the backend from `backend/` with the venv active:
+   ```bash
+   uvicorn app.main:app --reload --env-file .env
+   ```
+2. `web-student/.env.supabase` and `web-store/.env.supabase` (same content in both):
+   ```
+   VITE_API_BASE_URL=http://localhost:8000
+   VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=sb_publishable_...
+   ```
+   Start each app with `npm run dev -- --mode supabase`. Plain `npm run dev` ignores this file, so `demo.py` stays login-free.
+3. Open <http://localhost:5173>, then ⚙️ → sign in. For the store app (<http://localhost:5174>), ask the admin to put your email in a store's `owner_email`.
+
+All three files are git-ignored.
+
+---
+
 ## Main API
 
 | Method | URL | Purpose |
@@ -171,6 +241,8 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | POST | `/orders/{id}/feedback` | After pickup: `{"delta_minutes": -2}` = 2 min earlier than estimated (once per order, +3 points). Or `{"skipped": true}` to skip (no points, ignored by calibration) |
 | GET | `/customers/{phone}/points` | Point balance and history (keyed by mobile number) |
 | GET | `/customers/{phone}/orders` | That customer's recent orders |
+| GET | `/me/points`, `/me/orders` | With sign-in on: the signed-in student's points and recent orders |
+| GET | `/me/stores` | With sign-in on: stores whose `owner_email` is the signed-in account |
 | GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |
 | PATCH | `/store/{id}/open` | Pause / resume ordering |
 | PATCH | `/store/{id}/prep` | Set minutes per order |
@@ -184,8 +256,8 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 
 ## TODO (later phases)
 
-- [ ] School Google account login (@nccu.edu.tw only), replacing the typed name and mobile number
-- [ ] Store account login, each store manages only its own stall
+- [x] School Google account login (@g.nccu.edu.tw only), replacing the typed name and mobile number (when deployed with Supabase)
+- [x] Store account login, each store manages only its own stall (`owner_email`)
 - [ ] Point redemption flow (deducting points)
 - [ ] Map (the backend already stores each stall's `latitude` / `longitude`)
 - [ ] Replace polling with WebSocket or push notifications to announce ready orders

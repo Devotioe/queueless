@@ -12,8 +12,8 @@
 - 🏪 店家端有**櫃台點餐畫面**（點菜單 → 建立訂單 → 告訴客人號碼）、**訂單看板**（線上 + 櫃台混在一起、號碼大字、來源標籤）和可以投影的**叫號螢幕**；也能暫停接單、調整每單分鐘
 - 🌐 兩個前端（含叫號螢幕）都支援**繁體中文 / English**：點頁首的 ⚙️ 齒輪切換，選擇會記在瀏覽器；第一次開會跟著瀏覽器語言（非英文就用繁中）。店名、菜名維持中文
 
-> ⚠️ 目前是 MVP（最小可行產品），**沒有登入**：學生自己輸入**姓名和台灣手機號碼**（09xxxxxxxx）、店家自己選是哪家店。店家看板會顯示姓名和遮罩後的手機（例如 0912-***-678）。
-> 之後會改用學校 Google 帳號登入（見下方 TODO）。
+> ⚠️ 本機（`python demo.py`）**不用登入**：學生自己輸入**姓名和台灣手機號碼**（09xxxxxxxx）、店家自己選是哪家店。店家看板會顯示姓名和遮罩後的手機（例如 0912-***-678）。
+> 搭配 Supabase 部署時會啟用**政大 Google 登入**（限 @g.nccu.edu.tw）：學生用學校帳號點餐、查點數；每家店只有店長能管理（政大帳號或一般 Gmail 都可以）（見「部署」）。
 > `seed.py` 的店名與位置是**政大校內／指南路一帶的真實商家**。菜單盡量依公開資料；**部分價格是示範價**。訂單、佇列和回饋仍是 demo 用的範例資料，不是真實排隊狀況。
 
 ---
@@ -24,7 +24,8 @@
 queueless/
 ├── demo.py           一鍵啟動 demo（macOS / Linux / Windows 通用；見 DEMO.md）
 ├── DEMO.md           4–5 分鐘課堂 demo 腳本
-├── backend/          後端：Python + FastAPI + SQLite（資料和邏輯都在這）
+├── render.yaml       後端的 Render 部署設定（見「部署」）
+├── backend/          後端：Python + FastAPI，本機 SQLite／部署用 PostgreSQL（資料和邏輯都在這）
 │   ├── app/
 │   │   ├── main.py        入口：建立 FastAPI、設定 CORS、掛上路由
 │   │   ├── config.py      所有可調整的數字（紅綠燈門檻、預設每單分鐘、點數、回饋校正）
@@ -156,6 +157,75 @@ npm run build       # 打包成正式版（輸出到 dist/）
 
 ---
 
+## 部署（免費方案）
+
+| 部分 | 服務 | 注意 |
+| --- | --- | --- |
+| 資料庫 | [Supabase](https://supabase.com)（PostgreSQL） | 免費專案 7 天沒人用會暫停，到後台按恢復即可 |
+| 後端 | [Render](https://render.com) 免費 Web Service | 閒置 15 分鐘會休眠，之後第一個請求要等約 1 分鐘。demo 前先打開網站暖機 |
+| 兩個前端 | [Vercel](https://vercel.com) | 每個前端各一個專案 |
+
+本機開發完全不變：沒設定 `DATABASE_URL` 時後端照樣用 SQLite。
+
+1. **Supabase**：建立專案，在 **Connect** 複製 **Session pooler** 的連線網址（`postgresql://...`，port 5432）。Direct connection 只有 IPv6，Render 連不到。
+2. **放範例資料**（只要一次）：在 `backend/`、啟用 venv 後執行（⚠️ 會清空那個資料庫）：
+   ```bash
+   DATABASE_URL="postgresql://..." python seed.py
+   ```
+3. **Render**：New → Blueprint → 選這個 repo，`render.yaml` 會建立 `queueless-api`。填入 `DATABASE_URL`（第 1 步的網址），`CORS_ORIGINS` 第 5 步再填。
+4. **Vercel**：匯入這個 repo 兩次，**Root Directory** 分別選 `web-student` 和 `web-store`，各自設定環境變數 `VITE_API_BASE_URL` 為 Render 的網址（例如 `https://queueless-api.onrender.com`）。
+5. 回到 Render，把 `CORS_ORIGINS` 設成兩個 Vercel 網址，用逗號分隔（例如 `https://queueless-student.vercel.app,https://queueless-store.vercel.app`）。
+
+連線網址不要 commit 進 repo，只填在各服務的後台。
+
+### 政大 Google 登入
+
+後端設定 `SUPABASE_URL`、前端設定 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY` 之後就會啟用登入；都留空就跟本機一樣不用登入。
+
+- 店家列表（紅綠燈）和叫號螢幕不用登入，任何人都能看。
+- 學生要登入才能點餐、確認取餐、回饋、查點數。姓名和 email 來自 Google 帳號，不用再填姓名和手機。
+- 每家店只有 `owner_email` 欄位裡的帳號能管理。店長可以用政大帳號或一般 Google 帳號（例如 Gmail）；非政大帳號要先被指定為店長才能登入，而且不能線上點餐。櫃台點餐仍可選填現場客人的手機來集點。
+
+一次性設定（約 15 分鐘）：
+
+1. **Google Cloud Console** → APIs & Services：
+   - **OAuth consent screen**（Google Auth Platform → Audience）：User type 選 **External**（選 Internal 的話店家的 Gmail 會被擋），然後按 **Publish app**。停在「Testing」時只有列進測試使用者的帳號能登入。只用 email 和 profile 權限，不需要 Google 審核。
+   - **Credentials** → Create OAuth client ID → Web application。Authorized redirect URI 填 `https://<project-ref>.supabase.co/auth/v1/callback`（Supabase 的 Google 設定頁上會顯示）。
+2. **Supabase** → Authentication → Sign In / Providers → **Google**：啟用，貼上 Client ID 和 Secret。
+3. **Supabase** → Authentication → URL Configuration：**Site URL** 填學生端的 Vercel 網址，**Redirect URLs** 加入兩個 Vercel 網址（想在本機測試登入，再加 `http://localhost:5173` 和 `http://localhost:5174`）。
+4. **Render**：設定 `SUPABASE_URL` 為 `https://<project-ref>.supabase.co`。
+5. **Vercel**（兩個專案都要）：設定 `VITE_SUPABASE_URL`（同上）和 `VITE_SUPABASE_ANON_KEY`（Supabase → Project Settings → API Keys 的 anon / publishable key），再重新部署。
+
+後端用專案公開的 JWT 簽章金鑰檢查登入，新的 Supabase 專案預設就是這種。舊專案如果還在用舊版 JWT secret，要先在 Project Settings → JWT Keys 切換。
+
+**指定店長**：Supabase → Table Editor → `store` 表 → 在那家店的 `owner_email` 欄填入他的 Google 帳號 email（`@g.nccu.edu.tw` 或 Gmail 都可以）。一個帳號可以管多家店；清空格子就收回權限。登入後，店家端只會列出這個帳號的店。
+
+### 在自己電腦測試登入
+
+`python demo.py` 永遠不用登入。想連組裡的 Supabase 專案試真正的登入，先跟專案管理員**私下**拿設定值（不要貼到群組、不要 commit），然後：
+
+1. `backend/.env`：
+   ```
+   DATABASE_URL=postgresql://...     # Supabase → Connect → Session pooler
+   SUPABASE_URL=https://<project-ref>.supabase.co
+   ```
+   在 `backend/`、啟用 venv 後啟動後端：
+   ```bash
+   uvicorn app.main:app --reload --env-file .env
+   ```
+2. `web-student/.env.supabase` 和 `web-store/.env.supabase`（兩個內容一樣）：
+   ```
+   VITE_API_BASE_URL=http://localhost:8000
+   VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=sb_publishable_...
+   ```
+   兩個前端各自用 `npm run dev -- --mode supabase` 啟動。一般的 `npm run dev` 不會讀這個檔案，所以 `demo.py` 仍然不用登入。
+3. 開 <http://localhost:5173>，⚙️ → 登入。想測店家端（<http://localhost:5174>），請管理員把你的 email 填進某家店的 `owner_email`。
+
+這三個檔案都已經被 git 忽略。
+
+---
+
 ## 主要 API
 
 | 方法 | 網址 | 用途 |
@@ -171,6 +241,8 @@ npm run build       # 打包成正式版（輸出到 dist/）
 | POST | `/orders/{id}/feedback` | 取餐後回饋：`{"delta_minutes": -2}` = 比預估早 2 分（每張一次，+3 點）；或 `{"skipped": true}` 不回報（不加點、不列入校正） |
 | GET | `/customers/{phone}/points` | 點數餘額與紀錄（用手機號碼查） |
 | GET | `/customers/{phone}/orders` | 這個手機的最近訂單 |
+| GET | `/me/points`、`/me/orders` | 啟用登入時：登入學生的點數和最近訂單 |
+| GET | `/me/stores` | 啟用登入時：`owner_email` 是登入帳號的店家 |
 | GET | `/store/{id}` | 店家後台資訊（+ 預估準確度統計） |
 | PATCH | `/store/{id}/open` | 暫停 / 開始接單 |
 | PATCH | `/store/{id}/prep` | 設定每單分鐘 |
@@ -184,8 +256,8 @@ npm run build       # 打包成正式版（輸出到 dist/）
 
 ## TODO（之後的階段）
 
-- [ ] 學校 Google 帳號登入（限 @nccu.edu.tw），用登入資訊取代手動輸入的姓名和手機
-- [ ] 店家帳號登入，只能管理自己的店
+- [x] 學校 Google 帳號登入（限 @g.nccu.edu.tw），用登入資訊取代手動輸入的姓名和手機（搭配 Supabase 部署時）
+- [x] 店家帳號登入，只能管理自己的店（`owner_email`）
 - [ ] 點數折抵流程（扣點）
 - [ ] 地圖（後端已經存了每家店的經緯度 `latitude` / `longitude`）
 - [ ] 用 WebSocket 或推播取代 polling，餐點做好主動通知

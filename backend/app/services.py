@@ -291,9 +291,10 @@ def create_order(
     customer_name: str | None,
     phone: str | None,
     lines: list[OrderItemCreate],
+    email: str | None = None,
 ) -> Order:
     """建立訂單（線上和櫃台共用）：檢查菜單、算總價、給取餐號碼、記下當下的預估。
-    線上訂單的姓名和手機要在呼叫前先驗證過；櫃台兩者都可以是 None。"""
+    線上訂單的姓名和手機（或登入的 email）要在呼叫前先驗證過；櫃台都可以是 None。"""
     if not store.is_open:
         # 409 Conflict：請求本身沒錯，但目前的狀態不允許（店家暫停接單）
         raise HTTPException(status_code=409, detail="這家店目前暫停接單")
@@ -307,6 +308,7 @@ def create_order(
         pickup_number=next_pickup_number(session, store.id, date),
         customer_name=customer_name,
         phone=phone,
+        email=email,
         created_at=now,
         updated_at=now,
     )
@@ -364,17 +366,39 @@ def advance_order(session: Session, order: Order, new_status: OrderStatus) -> Or
             order.started_at = now
     elif new_status == OrderStatus.picked_up:
         order.picked_up_at = now
-        if order.phone:
-            session.add(
-                PointEntry(phone=order.phone, delta=config.POINTS_PER_ORDER, reason="order_completed", order_id=order.id)
-            )
+        award_points(session, order, config.POINTS_PER_ORDER, "order_completed")
     session.add(order)
     session.commit()
     session.refresh(order)
     return order
 
 
-def points_balance(session: Session, phone: str) -> int:
-    """點數餘額 = 帳本裡這個手機號碼所有 delta 的加總。"""
-    statement = select(func.coalesce(func.sum(PointEntry.delta), 0)).where(PointEntry.phone == phone)
+def can_earn_points(order: Order) -> bool:
+    """有留手機或是登入的學生（有 email）才能集點。"""
+    return bool(order.email or order.phone)
+
+
+def award_points(session: Session, order: Order, points: int, reason: str) -> int:
+    """幫這張訂單的客人加點（還沒 commit），回傳實際加了幾點；沒有身分就不加。"""
+    if not can_earn_points(order):
+        return 0
+    session.add(PointEntry(phone=order.phone, email=order.email, delta=points, reason=reason, order_id=order.id))
+    return points
+
+
+def points_owner_clause(*, phone: str | None = None, email: str | None = None):
+    """點數帳本的查詢條件：有 email 就用 email，否則用手機。"""
+    return PointEntry.email == email if email else PointEntry.phone == phone
+
+
+def points_balance(session: Session, *, phone: str | None = None, email: str | None = None) -> int:
+    """點數餘額 = 帳本裡這個人所有 delta 的加總。"""
+    statement = select(func.coalesce(func.sum(PointEntry.delta), 0)).where(points_owner_clause(phone=phone, email=email))
     return session.exec(statement).one()
+
+
+def order_points_balance(session: Session, order: Order) -> int | None:
+    """這張訂單的客人目前的點數餘額；沒有身分就回 None。"""
+    if not can_earn_points(order):
+        return None
+    return points_balance(session, phone=order.phone, email=order.email)

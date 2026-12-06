@@ -5,7 +5,8 @@ import OrderStatusPage from './OrderStatusPage'
 import PointsPage from './PointsPage'
 import ReadyToast from './ReadyToast'
 import Settings from './Settings'
-import { getMyOrders, normalizePhone } from './api'
+import { getMeOrders, getMyOrders, normalizePhone, type Order } from './api'
+import { AUTH_ENABLED, useUser } from './auth'
 import { useI18n } from './i18n'
 
 // 畫面：店家列表 → 店家詳細（看佇列 / 點餐）→ 訂單狀態（取餐號碼、前面幾張、預計時間、取餐後回饋）；另有「我的點數」
@@ -39,7 +40,9 @@ function loadMyOrders(): MyOrder[] {
 export default function App() {
   const { t } = useI18n()
   const [view, setView] = useState<View>({ name: 'stores' })
-  // TODO（之後的階段）：改成學校 Google 帳號登入，現在先讓學生自己輸入姓名和手機
+  // 沒啟用登入時學生自己輸入姓名和手機；啟用登入時用政大 Google 帳號（見 auth.ts）
+  const user = useUser()
+  const userEmail = user?.email
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [phone, setPhone] = useState(() => localStorage.getItem(PHONE_KEY) ?? '')
   // 把下過的訂單編號存在瀏覽器（localStorage），重新整理頁面也不會忘記；有手機時也會從後端再抓一次
@@ -49,17 +52,19 @@ export default function App() {
   useEffect(() => localStorage.setItem(PHONE_KEY, phone), [phone])
   useEffect(() => localStorage.setItem(MY_ORDERS_KEY, JSON.stringify(myOrders)), [myOrders])
   useEffect(() => {
-    // 用手機號碼向後端查「我的訂單」，這樣換裝置只要記得手機就能找回
+    // 向後端查「我的訂單」（登入的帳號或手機號碼），這樣換裝置也能找回
+    const showMine = (orders: Order[]) =>
+      setMyOrders(orders.map((o) => ({ id: o.id, number: o.pickup_number, store: o.store_name })).slice(0, 10))
+    if (AUTH_ENABLED) {
+      // 沒登入（或登出）就清掉，同一台裝置換人用時才不會看到上一個人的訂單
+      if (userEmail) getMeOrders().then(showMine).catch(() => {})
+      else setMyOrders([])
+      return
+    }
     const normalized = normalizePhone(phone)
     if (!normalized) return
-    getMyOrders(normalized)
-      .then((orders) =>
-        setMyOrders(
-          orders.map((o) => ({ id: o.id, number: o.pickup_number, store: o.store_name })).slice(0, 10),
-        ),
-      )
-      .catch(() => {})
-  }, [phone])
+    getMyOrders(normalized).then(showMine).catch(() => {})
+  }, [phone, userEmail])
   useEffect(() => {
     if (view.name !== 'order') document.title = t('appTitle')
   }, [view.name, t])
@@ -76,7 +81,7 @@ export default function App() {
         <Settings />
       </header>
 
-      <ReadyToast phone={phone} myOrders={myOrders} onOpenOrder={(orderId) => setView({ name: 'order', orderId })} />
+      <ReadyToast phone={AUTH_ENABLED ? '' : phone} myOrders={myOrders} onOpenOrder={(orderId) => setView({ name: 'order', orderId })} />
 
       <main>
         {view.name === 'stores' && (

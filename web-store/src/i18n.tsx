@@ -11,6 +11,11 @@ const zh = {
   settings: '設定',
   language: '語言 Language',
   close: '關閉',
+  account: '帳號',
+  signIn: '用 Google 帳號登入',
+  signOut: '登出',
+  signInHint: '請先用店長的 Google 帳號登入（政大帳號或一般 Gmail 都可以）。',
+  noOwnedStores: '{email} 還不是任何一家店的店長。請管理員在 Supabase 的 store 表，把這個 email 填進該店的 owner_email 欄位。',
   pickStore: '— 選擇店家 —',
   pickStoreHint: '請先在右上角選擇你的店家。',
   backendError: '無法連到後端：{msg}',
@@ -86,6 +91,11 @@ const en: Record<Key, string> = {
   settings: 'Settings',
   language: 'Language 語言',
   close: 'Close',
+  account: 'Account',
+  signIn: 'Sign in with Google',
+  signOut: 'Sign out',
+  signInHint: 'Sign in with the shop owner\'s Google account first (NCCU or regular Gmail).',
+  noOwnedStores: '{email} does not own a shop yet. Ask the admin to put this email in the owner_email column of the shop in Supabase\'s store table.',
   pickStore: '— Choose shop —',
   pickStoreHint: 'Choose your shop at the top right first.',
   backendError: 'Cannot reach the server: {msg}',
@@ -158,6 +168,11 @@ const ERRORS_EN: Record<string, string> = {
   '姓名請在 30 個字以內': 'Name must be 30 characters or fewer',
   這張訂單已經取餐了: 'This order is already marked as picked up',
   餐點做好之後才能取餐: 'You can confirm pickup after the food is ready',
+  '請先用政大 Google 帳號登入': 'Please sign in with your NCCU Google account',
+  '登入已過期，請重新登入': 'Your sign-in expired. Please sign in again',
+  '請用政大 Google 帳號（@g.nccu.edu.tw）登入；店家請用已指定為店長的帳號':
+    'Please sign in with an NCCU Google account (@g.nccu.edu.tw). Shops: use the account set as the shop owner',
+  你的帳號不是這家店的店長: 'Your account does not own this shop',
 }
 
 const DICTS: Record<Lang, Record<Key, string>> = { 'zh-TW': zh, en }
