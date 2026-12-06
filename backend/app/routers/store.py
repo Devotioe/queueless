@@ -4,15 +4,17 @@ routers/store.py —— 店家端會用到的 API。網址都以 /store/{store_i
 店家可以：暫停 / 開始接單、調整每單製作分鐘、在櫃台幫現場客人點餐（和線上訂單共用號碼）、
 推進訂單狀態（已下單 → 製作中 → 可取餐；「已取餐」學生或店家誰先按都算數），並看「預估準不準」的回饋統計。
 
-TODO（之後的階段）：加上店家登入驗證，確認「你真的是這家店」。
-     ⚠️ 現在任何人都能操作任何一家店，只適合開發測試。
+登入：有設定 SUPABASE_URL 時，只有 email 等於這家店 owner_email 的政大帳號能操作這家店
+（店長在 Supabase 的 Table Editor 指定）。沒設定時任何人都能操作任何一家店，只適合本機 demo。
 """
 
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
 from sqlmodel import Session, select
 
+from app.auth import CurrentUser, current_user, token_user
 from app.database import get_session
 from app.models import (
     CounterOrderCreate,
@@ -28,14 +30,45 @@ from app.models import (
     StoreAdmin,
     StoreOpenUpdate,
     StorePrepUpdate,
+    StoreRead,
     StoreReport,
 )
 from app.phone import normalize_name, normalize_phone
 from app.reports import build_report
-from app.services import advance_order, create_order, mark_picked_up, order_to_read, store_to_admin
+from app.services import advance_order, create_order, mark_picked_up, order_to_read, store_to_admin, store_to_read
+
+
+def require_store_owner(
+    store_id: int,
+    user: CurrentUser | None = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> None:
+    """啟用登入時，確認登入的人是這家店的店長；沒啟用登入就不檢查。"""
+    if user is None:
+        return
+    store = session.get(Store, store_id)
+    if store is not None and (store.owner_email or "").lower() != user.email:
+        raise HTTPException(status_code=403, detail="你的帳號不是這家店的店長")
+
 
 # prefix：這個 router 裡所有網址前面都會自動加上 /store/{store_id}
-router = APIRouter(prefix="/store/{store_id}", tags=["店家端 Store"])
+# dependencies：這個 router 的每個 API 都會先跑 require_store_owner
+router = APIRouter(prefix="/store/{store_id}", tags=["店家端 Store"], dependencies=[Depends(require_store_owner)])
+
+# 不屬於某一家店的店家端 API
+account_router = APIRouter(tags=["店家端 Store"])
+
+
+@account_router.get("/me/stores", response_model=list[StoreRead])
+def list_my_stores(user: CurrentUser | None = Depends(token_user), session: Session = Depends(get_session)):
+    """
+    啟用登入時：登入的帳號是哪幾家店的店長（店家端的下拉選單只顯示這些）。
+    還沒被指定為店長的帳號（例如剛登入的店家 Gmail）回傳空清單，店家端會提示請管理員指定。
+    """
+    if user is None:
+        raise HTTPException(status_code=404, detail="沒有啟用登入")
+    stores = session.exec(select(Store).where(func.lower(Store.owner_email) == user.email).order_by(Store.id)).all()
+    return [store_to_read(session, s) for s in stores]
 
 
 def get_store_or_404(store_id: int, session: Session) -> Store:

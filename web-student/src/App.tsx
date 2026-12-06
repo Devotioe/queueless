@@ -8,7 +8,8 @@ import OrdersPage from './OrdersPage'
 import ReadyToast from './ReadyToast'
 import Settings from './Settings'
 import StudentMenu from './StudentMenu'
-import { getMyOrders, getOrder, normalizePhone, type Order, type OrderStatus } from './api'
+import { getMeOrders, getMyOrders, getOrder, normalizePhone, type Order, type OrderStatus } from './api'
+import { AUTH_ENABLED, useUser } from './auth'
 import { useI18n } from './i18n'
 
 // 畫面：店家列表 → 店家詳細 → 訂單狀態；右上 ☰ 可開帳號 / 點數 / 我的訂單
@@ -71,7 +72,9 @@ export function isFinishedOrder(order: MyOrder, now = Date.now()): boolean {
 export default function App() {
   const { t } = useI18n()
   const [view, setView] = useState<View>({ name: 'stores' })
-  // TODO（之後的階段）：改成學校 Google 帳號登入，現在先讓學生自己輸入姓名和手機
+  // 沒啟用登入時學生自己輸入姓名和手機；啟用登入時用政大 Google 帳號（見 auth.ts）
+  const user = useUser()
+  const userEmail = user?.email
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [phone, setPhone] = useState(() => localStorage.getItem(PHONE_KEY) ?? '')
   // 不從 localStorage 還原訂單列表：重跑 seed 後舊的訂單 id 可能變成別人的單。
@@ -84,12 +87,18 @@ export default function App() {
   useEffect(() => localStorage.setItem(PHONE_KEY, phone), [phone])
   useEffect(() => localStorage.setItem(MY_ORDERS_KEY, JSON.stringify(myOrders)), [myOrders])
   useEffect(() => {
-    // 用手機號碼向後端查「我的訂單」，這樣換裝置只要記得手機就能找回
+    // 向後端查「我的訂單」（啟用登入時用政大帳號，否則用手機號碼），這樣換裝置也能找回
     // 每 5 秒更新狀態，取餐並回報（或超過寬限期）後就會從進行中列表消失
     let cancelled = false
     const refresh = async () => {
       const normalized = normalizePhone(phone)
       try {
+        if (AUTH_ENABLED) {
+          // 沒登入（或登出）就清掉，同一台裝置換人用時才不會看到上一個人的訂單
+          const orders = userEmail ? await getMeOrders() : []
+          if (!cancelled) setMyOrders(orders.map(orderToMine))
+          return
+        }
         if (normalized) {
           const orders = await getMyOrders(normalized)
           if (!cancelled) setMyOrders(orders.map(orderToMine))
@@ -115,7 +124,7 @@ export default function App() {
       cancelled = true
       clearInterval(timer)
     }
-  }, [phone])
+  }, [phone, userEmail])
   useEffect(() => {
     if (view.name !== 'order') document.title = t('appTitle')
   }, [view.name, t])
@@ -141,7 +150,7 @@ export default function App() {
       </header>
 
       <ReadyToast
-        phone={phone}
+        phone={AUTH_ENABLED ? '' : phone}
         myOrders={myOrders}
         onOpenOrder={(orderId) => setView({ name: 'order', orderId, back: 'stores' })}
       />

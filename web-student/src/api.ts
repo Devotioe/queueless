@@ -1,4 +1,5 @@
 // api.ts —— 所有跟後端溝通的程式都放這裡，畫面元件只要呼叫這些函式就好。
+import { authHeaders } from './auth'
 
 // 後端網址：從環境變數 VITE_API_BASE_URL 讀；沒設定就用「目前網頁的主機名稱 + :8000」。
 // 這樣在電腦上開 localhost 會連 localhost:8000，用手機開 http://電腦IP:5173 就會自動連 http://電腦IP:8000。
@@ -85,8 +86,9 @@ export interface FeedbackResult {
 }
 
 export interface PointsSummary {
-  phone: string
-  phone_masked: string
+  phone: string | null
+  phone_masked: string | null
+  email: string | null
   balance: number
   discount_ntd: number
   points_per_discount: number
@@ -121,7 +123,7 @@ export function formatPhone(phone: string): string {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...init?.headers },
   })
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
@@ -167,11 +169,14 @@ export const getPoints = (phone: string) =>
   request<PointsSummary>(`/customers/${encodeURIComponent(phone)}/points`)
 export const getMyOrders = (phone: string) =>
   request<Order[]>(`/customers/${encodeURIComponent(phone)}/orders`)
+// 啟用登入時：用登入的政大帳號查點數和訂單
+export const getMePoints = () => request<PointsSummary>('/me/points')
+export const getMeOrders = () => request<Order[]>('/me/orders')
 export const getOrder = (orderId: number) => request<Order>(`/orders/${orderId}`)
 export const createOrder = (data: {
   store_id: number
-  name: string
-  phone: string
+  name?: string // 啟用登入時不用送，後端用登入的帳號
+  phone?: string
   items: { menu_item_id: number; quantity: number }[]
 }) => request<Order>('/orders', { method: 'POST', body: JSON.stringify(data) })
 export const confirmPickup = (orderId: number) =>

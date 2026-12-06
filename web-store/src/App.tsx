@@ -6,10 +6,12 @@ import OrderBoard from './OrderBoard'
 import ReportsPage from './ReportsPage'
 import Settings from './Settings'
 import StorePanel from './StorePanel'
-import { getStoreAdmin, getStores, type Store, type StoreAdmin } from './api'
+import { getMyStores, getStoreAdmin, getStores, type Store, type StoreAdmin } from './api'
+import { AUTH_ENABLED, signIn, useUser } from './auth'
 import { useI18n } from './i18n'
 
-// 目前沒有登入：店家先從下拉選單選「我是哪一家店」，選擇會記在瀏覽器裡
+// 店家從下拉選單選「我是哪一家店」，選擇會記在瀏覽器裡。
+// 沒啟用登入時可以選任何一家；啟用登入時只列出自己是店長的店（叫號螢幕不用登入，方便投影）
 const STORE_KEY = 'queueless.storeId'
 
 // 畫面用網址的 # 切換（#counter / #board / #calling / #reports / #costs），重新整理也會留在同一個畫面，
@@ -22,7 +24,9 @@ const readTab = (): Tab => {
 
 export default function App() {
   const { t, tError } = useI18n()
-  const [stores, setStores] = useState<Store[]>([])
+  const user = useUser()
+  const userEmail = user?.email
+  const [stores, setStores] = useState<Store[] | null>(null) // null = 還在載入
   const [storeId, setStoreId] = useState<number | null>(() => {
     // 網址可以直接指定店家，例如 http://localhost:5174/?store=6#calling（投影叫號螢幕時很方便）
     const fromUrl = new URLSearchParams(window.location.search).get('store')
@@ -44,21 +48,31 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    getStores()
-      .then(setStores)
+    if (AUTH_ENABLED && !userEmail) {
+      setStores(null)
+      return
+    }
+    ;(AUTH_ENABLED ? getMyStores() : getStores())
+      .then((list) => {
+        setStores(list)
+        // 啟用登入時，之前記住的店如果不是自己的，就改選自己的第一家店
+        if (AUTH_ENABLED) setStoreId((id) => (list.some((s) => s.id === id) ? id : (list[0]?.id ?? null)))
+      })
       .catch((e: Error) => setError(e.message))
-  }, [])
+  }, [userEmail])
 
   // 每 5 秒更新一次店家狀態（等待時間、佇列、回饋統計）
+  // 啟用登入時，等「我是哪幾家店的店長」載入後，只載入自己的店（不然會先拿瀏覽器記住的別家店去問，被拒絕）
+  const canLoad = storeId !== null && (!AUTH_ENABLED || (stores ?? []).some((s) => s.id === storeId))
   const loadAdmin = useCallback(() => {
-    if (storeId === null) return
+    if (!canLoad || storeId === null) return
     getStoreAdmin(storeId)
       .then((data) => {
         setAdmin(data)
         setError('')
       })
       .catch((e: Error) => setError(e.message))
-  }, [storeId])
+  }, [storeId, canLoad])
 
   useEffect(() => {
     setAdmin(null)
@@ -92,7 +106,7 @@ export default function App() {
         <div className="topbar-right">
           <select value={storeId ?? ''} onChange={(e) => selectStore(e.target.value ? Number(e.target.value) : null)}>
             <option value="">{t('pickStore')}</option>
-            {stores.map((s) => (
+            {(stores ?? []).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -103,7 +117,18 @@ export default function App() {
       </header>
 
       {error && <p className="error">{t('backendError', { msg: tError(error) })}</p>}
-      {storeId === null && !error && <p className="hint">{t('pickStoreHint')}</p>}
+      {AUTH_ENABLED && !user ? (
+        <div className="hint">
+          <p>{t('signInHint')}</p>
+          <button className="preset" onClick={() => signIn()}>
+            {t('signIn')}
+          </button>
+        </div>
+      ) : AUTH_ENABLED && stores?.length === 0 ? (
+        <p className="hint">{t('noOwnedStores', { email: user?.email ?? '' })}</p>
+      ) : (
+        storeId === null && !error && <p className="hint">{t('pickStoreHint')}</p>
+      )}
       {store && (
         <>
           <nav className="tabs">

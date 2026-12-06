@@ -73,3 +73,13 @@ POINTS_PER_ORDER = 5
 POINTS_PER_FEEDBACK = 3
 POINTS_PER_DISCOUNT = 15
 DISCOUNT_NTD = 5
+
+# ---------------------------------------------------------------------------
+# 登入（Supabase + 政大 Google 帳號）
+# 沒設定 SUPABASE_URL 時不需要登入：學生自己輸入姓名和手機、店家自己選店（本機 demo 用）。
+# 設定之後：學生點餐、查點數要用政大 Google 帳號登入；店家只能管理 owner_email 是自己的店。
+# ---------------------------------------------------------------------------
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+AUTH_ENABLED = bool(SUPABASE_URL)
+# 只接受這個網域的 email（Google 登入畫面的限制只是提示，真正的檢查在後端）
+ALLOWED_EMAIL_DOMAIN = "g.nccu.edu.tw"  # 政大學生的 Google 帳號網域

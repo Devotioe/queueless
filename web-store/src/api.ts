@@ -1,4 +1,5 @@
 // api.ts —— 店家端跟後端溝通的程式。
+import { authHeaders } from './auth'
 
 // 後端網址：從環境變數 VITE_API_BASE_URL 讀；沒設定就用「目前網頁的主機名稱 + :8000」。
 export const API_BASE_URL: string =
@@ -141,7 +142,7 @@ export function normalizePhone(raw: string): string | null {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...init?.headers },
   })
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
@@ -173,8 +174,9 @@ export const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
 }
 
 // ---- 店家端用到的 API ----
-// TODO（之後的階段）：店家登入，現在任何人都能選任何一家店
+// 沒啟用登入時任何人都能選任何一家店；啟用登入時只能選自己是店長的店（getMyStores）
 export const getStores = () => request<Store[]>('/stores?sort=name')
+export const getMyStores = () => request<Store[]>('/me/stores')
 export const getStoreAdmin = (storeId: number) => request<StoreAdmin>(`/store/${storeId}`)
 export const getMenu = (storeId: number) => request<MenuItem[]>(`/stores/${storeId}/menu`)
 export const getCalling = (storeId: number) => request<CallingBoard>(`/stores/${storeId}/calling`)

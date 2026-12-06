@@ -29,6 +29,8 @@ const zh = {
   themeDark: '暗色',
   themeSystem: '跟隨系統',
   close: '關閉',
+  signIn: '用政大 Google 帳號登入',
+  signOut: '登出',
   back: '← 回店家列表',
   // 列表
   whereLess: '現在哪裡人少？',
@@ -72,6 +74,8 @@ const zh = {
   phonePlaceholder: '例如 0912-345-678',
   phoneInvalid: '請輸入正確的台灣手機號碼（09 開頭 10 碼）',
   contactHint: '取餐完成自動加 {n} 點（用手機號碼查點數和訂單）',
+  signInToOrder: '登入政大 Google 帳號就能點餐，取餐完成自動加 {n} 點',
+  orderingAs: '以 {name}（{email}）點餐，取餐完成自動加 {n} 點',
   submitting: '送出中…',
   placeOrder: '送出訂單　${n}',
   // 訂單頁
@@ -115,6 +119,7 @@ const zh = {
   // 點數頁
   pointsTitle: '⭐ 我的點數',
   loginLater: '之後會改成用學校 Google 帳號登入。現在先用手機號碼查點數。',
+  signInForPoints: '用政大 Google 帳號登入就能查看點數。',
   pointsBig: '{n} 點',
   pointsRule: '可折抵 NT${d}（每 {p} 點折 NT${u}）',
   pointsHow: '取餐完成 +{a} 點、取餐後回饋準不準 +{b} 點',
@@ -149,6 +154,8 @@ const en: Record<Key, string> = {
   themeDark: 'Dark',
   themeSystem: 'System',
   close: 'Close',
+  signIn: 'Sign in with NCCU Google',
+  signOut: 'Sign out',
   back: '← Back to shops',
   whereLess: 'Where is it quiet right now?',
   queueExplain: 'Wait = unfinished orders at the shop (online + walk-in) × minutes per order',
@@ -190,6 +197,8 @@ const en: Record<Key, string> = {
   phonePlaceholder: 'e.g. 0912-345-678',
   phoneInvalid: 'Enter a valid Taiwan mobile number (09xxxxxxxx)',
   contactHint: '+{n} points when you pick up (orders and points are keyed by your number)',
+  signInToOrder: 'Sign in with your NCCU Google account to order. +{n} points when you pick up',
+  orderingAs: 'Ordering as {name} ({email}). +{n} points when you pick up',
   submitting: 'Sending…',
   placeOrder: 'Place order  NT${n}',
   yourNumber: 'Your pickup number',
@@ -231,6 +240,7 @@ const en: Record<Key, string> = {
   pointsEarned: 'This order earned {n} points',
   pointsTitle: '⭐ My points',
   loginLater: 'NCCU Google sign-in will come later. For now, look up points with your mobile number.',
+  signInForPoints: 'Sign in with your NCCU Google account to see your points.',
   pointsBig: '{n} pts',
   pointsRule: 'Worth NT${d} off ({p} pts = NT${u})',
   pointsHow: '+{a} per pickup, +{b} for early/late feedback',
@@ -256,6 +266,12 @@ const ERRORS_EN: Record<string, string> = {
   請選擇早或晚幾分鐘: 'Please choose early, on time, or late',
   請從選單選擇分鐘數: 'Please pick a number of minutes from the list',
   已跳過回報: 'You skipped feedback',
+  '請先用政大 Google 帳號登入': 'Please sign in with your NCCU Google account',
+  '登入已過期，請重新登入': 'Your sign-in expired. Please sign in again',
+  '請用政大 Google 帳號（@g.nccu.edu.tw）登入；店家請用已指定為店長的帳號':
+    'Please sign in with an NCCU Google account (@g.nccu.edu.tw). Shops: use the account set as the shop owner',
+  線上點餐限政大學生帳號: 'Online ordering is for NCCU student accounts only',
+  這不是你的訂單: 'This is not your order',
 }
 
 const DICTS: Record<Lang, Record<Key, string>> = { 'zh-TW': zh, en }

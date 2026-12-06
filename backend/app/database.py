@@ -1,8 +1,8 @@
 """
 database.py —— 負責「連到資料庫」這件事。
 
-我們用 SQLite：它就是一個普通的檔案（queueless.db），不用另外安裝資料庫伺服器，
-非常適合學習和做 MVP（最小可行產品）。之後想換成 PostgreSQL，通常只要改 DATABASE_URL。
+本機開發用 SQLite：它就是一個普通的檔案（queueless.db），不用另外安裝資料庫伺服器。
+部署到雲端時把環境變數 DATABASE_URL 設成 PostgreSQL（例如 Supabase）的連線網址就好，程式碼不用改。
 """
 
 import os
@@ -10,16 +10,31 @@ from collections.abc import Generator
 
 from sqlmodel import Session, SQLModel, create_engine
 
+
+def _normalize_url(url: str) -> str:
+    """
+    Supabase / Render 給的網址是 postgres:// 或 postgresql://，
+    SQLAlchemy 要寫成 postgresql+psycopg:// 才會用我們安裝的 psycopg（第 3 版）驅動程式。
+    """
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 # 資料庫的位置。可以用環境變數 DATABASE_URL 覆蓋，沒設定就用目前資料夾下的 queueless.db。
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./queueless.db")
+DATABASE_URL = _normalize_url(os.getenv("DATABASE_URL", "sqlite:///./queueless.db"))
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 # engine（引擎）是 SQLModel/SQLAlchemy 跟資料庫溝通的核心物件，整個程式只需要一個。
 # check_same_thread=False：SQLite 預設只允許建立連線的那個執行緒使用它，
 # 但 FastAPI 會在不同執行緒處理請求，所以要關掉這個檢查。
+# pool_pre_ping=True：雲端資料庫閒置一陣子會斷線，每次借用連線前先確認還活著。
 engine = create_engine(
     DATABASE_URL,
     echo=False,  # 改成 True 可以在終端機看到每一句實際執行的 SQL，學習時很有用！
-    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
+    connect_args={"check_same_thread": False} if IS_SQLITE else {},
+    pool_pre_ping=not IS_SQLITE,
 )
 
 
@@ -36,7 +51,8 @@ def create_db_and_tables() -> None:
 
     inspector = inspect(engine)
     columns = {c["name"] for c in inspector.get_columns("order")}
-    if "pickup_number" not in columns or "phone" not in columns:
+    store_columns = {c["name"] for c in inspector.get_columns("store")}
+    if not {"pickup_number", "phone", "email"} <= columns or "owner_email" not in store_columns:
         raise RuntimeError("資料庫是舊版格式，請在 backend/ 執行 `python seed.py` 重建（或直接重跑 `python demo.py`）")
 
     # 品項成本（報表用）：舊庫沒有 unit_cost 欄位就補上，既有菜單成本留空
@@ -51,7 +67,7 @@ def create_db_and_tables() -> None:
         fb_columns = {c["name"] for c in inspector.get_columns("orderfeedback")}
         if "skipped" not in fb_columns:
             with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE orderfeedback ADD COLUMN skipped BOOLEAN NOT NULL DEFAULT 0"))
+                conn.execute(text("ALTER TABLE orderfeedback ADD COLUMN skipped BOOLEAN NOT NULL DEFAULT FALSE"))
 
 
 def get_session() -> Generator[Session, None, None]:
