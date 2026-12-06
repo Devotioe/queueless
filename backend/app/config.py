@@ -52,6 +52,13 @@ FEEDBACK_WINDOW_MINUTES = _env_int("QUEUELESS_FEEDBACK_WINDOW_MINUTES", 7 * 24 *
 FEEDBACK_MAX_SAMPLES = 20  # 最多看最近幾筆
 FEEDBACK_MIN_SAMPLES = 3  # 至少幾筆才開始校正
 FEEDBACK_MAX_ADJUST_MINUTES = 10  # 校正上限 ±10 分鐘
+# 學生端下拉選單的分鐘選項（0 = 準時，另外可選）
+FEEDBACK_MINUTE_OPTIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30)
+
+
+def feedback_allowed_deltas() -> set[int]:
+    """允許的 delta_minutes：0（準時）以及 ± 下拉選單裡的分鐘。"""
+    return {0, *FEEDBACK_MINUTE_OPTIONS, *(-m for m in FEEDBACK_MINUTE_OPTIONS)}
 
 # ---------------------------------------------------------------------------
 # 取餐號碼：每家店每天從 1 開始編號（以台灣時間 UTC+8 換日）

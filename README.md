@@ -7,7 +7,7 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - 🧾 **Online orders and walk-in counter orders share one queue**: each shop gets **one pickup-number sequence per day** (001, 002, …), whether the order came from a student's phone or the counter
 - 🟢🟡🔴 Each shop's traffic light comes **only from that number queue**: unfinished orders × minutes per order (under 10 min green, 10–20 yellow, over 20 red). Students no longer report queue lengths
 - 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**, and gets a 🔔 when the food is ready
-- ⏱ After pickup, students say whether it felt **earlier or later than estimated, and by how many minutes** (早 5 / 早 2 / 準 / 晚 2 / 晚 5 or a custom value). This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
+- ⏱ After pickup, students say whether it felt **earlier, on time, or later than estimated**, then pick **how many minutes** from a dropdown (1–10, 15, 20, 25, 30). They can also tap **Skip** if they do not want to report; skipped answers are ignored by calibration. This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
 - ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone.
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with name + mobile number (not a student ID)
@@ -168,7 +168,7 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | POST | `/orders` | Student online order (name + mobile required) → pickup number, orders ahead, ETA |
 | GET | `/orders/{id}` | Order status (number, orders ahead, ETA, ready) |
 | POST | `/orders/{id}/pickup` | Student confirms pickup (store can also mark it picked up on the board) |
-| POST | `/orders/{id}/feedback` | After pickup: `{"delta_minutes": -2}` = 2 min earlier than estimated (once per order, +3 points) |
+| POST | `/orders/{id}/feedback` | After pickup: `{"delta_minutes": -2}` = 2 min earlier than estimated (once per order, +3 points). Or `{"skipped": true}` to skip (no points, ignored by calibration) |
 | GET | `/customers/{phone}/points` | Point balance and history (keyed by mobile number) |
 | GET | `/customers/{phone}/orders` | That customer's recent orders |
 | GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |

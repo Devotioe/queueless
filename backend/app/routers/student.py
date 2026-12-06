@@ -181,8 +181,8 @@ def confirm_pickup(order_id: int, session: Session = Depends(get_session)):
 @router.post("/orders/{order_id}/feedback", response_model=OrderFeedbackResult, status_code=201)
 def give_feedback(order_id: int, data: OrderFeedbackCreate, session: Session = Depends(get_session)):
     """
-    取餐後回饋：實際比預估早（負數）或晚（正數）幾分鐘，0 = 很準。每張訂單只能回饋一次。
-    這個數字只拿來校正「預計完成時間」並給店家看準確度，不會影響紅綠燈。
+    取餐後回饋：實際比預估早（負數）或晚（正數）幾分鐘，0 = 很準；或 skipped=True 表示不回報。
+    每張訂單只能回饋或略過一次。數字只拿來校正「預計完成時間」，略過的不加點、不列入校正。
     """
     order = session.get(Order, order_id)
     if order is None:
@@ -192,9 +192,23 @@ def give_feedback(order_id: int, data: OrderFeedbackCreate, session: Session = D
     if session.exec(select(OrderFeedback).where(OrderFeedback.order_id == order.id)).first():
         raise HTTPException(status_code=409, detail="這張訂單已經回饋過了，謝謝！")
 
+    if data.skipped:
+        session.add(OrderFeedback(order_id=order.id, store_id=order.store_id, delta_minutes=0, skipped=True, points_awarded=0))
+        session.commit()
+        return OrderFeedbackResult(
+            order=order_to_read(session, order),
+            points_awarded=0,
+            points_balance=points_balance(session, order.phone) if order.phone else None,
+            message="已跳過回報",
+        )
+
+    if data.delta_minutes is None:
+        raise HTTPException(status_code=400, detail="請選擇早或晚幾分鐘")
+    if data.delta_minutes not in config.feedback_allowed_deltas():
+        raise HTTPException(status_code=400, detail="請從選單選擇分鐘數")
+
     award = config.POINTS_PER_FEEDBACK if order.phone else 0
-    feedback = OrderFeedback(order_id=order.id, store_id=order.store_id, delta_minutes=data.delta_minutes, points_awarded=award)
-    session.add(feedback)
+    session.add(OrderFeedback(order_id=order.id, store_id=order.store_id, delta_minutes=data.delta_minutes, skipped=False, points_awarded=award))
     if award:
         session.add(PointEntry(phone=order.phone, delta=award, reason="eta_feedback", order_id=order.id))
     session.commit()  # 回饋和點數「一起」寫入（交易 transaction）

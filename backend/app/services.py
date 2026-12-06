@@ -168,6 +168,7 @@ def recent_feedback(session: Session, store_id: int) -> list[OrderFeedback]:
     statement = (
         select(OrderFeedback)
         .where(OrderFeedback.store_id == store_id)
+        .where(OrderFeedback.skipped == False)  # noqa: E712 略過的回報不列入校正
         .where(OrderFeedback.created_at >= since)
         .order_by(OrderFeedback.created_at.desc())
         .limit(config.FEEDBACK_MAX_SAMPLES)
@@ -268,7 +269,8 @@ def order_to_read(session: Session, order: Order) -> OrderRead:
         initial_wait_minutes=order.initial_wait_minutes,
         initial_estimated_ready_at=as_utc(order.initial_estimated_ready_at),
         points_awarded=order_points(session, order.id),
-        feedback_delta_minutes=feedback.delta_minutes if feedback else None,
+        feedback_delta_minutes=None if (feedback is None or feedback.skipped) else feedback.delta_minutes,
+        feedback_skipped=bool(feedback and feedback.skipped),
         can_give_feedback=order.status == OrderStatus.picked_up and feedback is None,
         can_confirm_pickup=order.status == OrderStatus.ready,
     )

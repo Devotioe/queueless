@@ -72,6 +72,7 @@ export interface Order {
   initial_estimated_ready_at: string | null
   points_awarded: number
   feedback_delta_minutes: number | null
+  feedback_skipped: boolean
   can_give_feedback: boolean
   can_confirm_pickup: boolean
 }
@@ -171,9 +172,14 @@ export const createOrder = (data: {
 }) => request<Order>('/orders', { method: 'POST', body: JSON.stringify(data) })
 export const confirmPickup = (orderId: number) =>
   request<Order>(`/orders/${orderId}/pickup`, { method: 'POST' })
-// 取餐後回饋：比預估早（負數）/ 晚（正數）幾分鐘，0 = 很準
+// 取餐後回饋：比預估早（負數）/ 晚（正數）幾分鐘，0 = 很準；skip=true 表示不回報
 export const sendFeedback = (orderId: number, deltaMinutes: number) =>
   request<FeedbackResult>(`/orders/${orderId}/feedback`, {
     method: 'POST',
     body: JSON.stringify({ delta_minutes: deltaMinutes }),
+  })
+export const skipFeedback = (orderId: number) =>
+  request<FeedbackResult>(`/orders/${orderId}/feedback`, {
+    method: 'POST',
+    body: JSON.stringify({ skipped: true }),
   })

@@ -149,14 +149,17 @@ class OrderItem(SQLModel, table=True):
 class OrderFeedback(SQLModel, table=True):
     """
     取餐後的回饋：實際拿到餐點的時間，比下單時的預估「早或晚幾分鐘」。
-    delta_minutes < 0 = 比預估早；0 = 很準；> 0 = 比預估晚。每張訂單只能回饋一次。
+    delta_minutes < 0 = 比預估早；0 = 很準；> 0 = 比預估晚。每張訂單只能回饋或略過一次。
+    skipped=True 表示學生按「不回報」：不加點、不列入 ETA 校正。
     （這就是 README「建議」第 1 點：不問排隊人數，改問「預估準不準」）
     """
 
     id: int | None = Field(default=None, primary_key=True)
     order_id: int = Field(foreign_key="order.id", unique=True)
     store_id: int = Field(foreign_key="store.id", index=True)
-    delta_minutes: int
+    # 略過回報時仍存 0，但校正與統計只看 skipped=False 的列，避免把它當成「準時」
+    delta_minutes: int = 0
+    skipped: bool = False
     points_awarded: int = 0
     created_at: datetime = Field(default_factory=utc_now, index=True)
 
@@ -313,15 +316,17 @@ class OrderRead(SQLModel):
     initial_wait_minutes: int  # 下單當下的預估分鐘
     initial_estimated_ready_at: datetime | None
     points_awarded: int  # 這張訂單拿到的點數（取餐完成 + 回饋）
-    feedback_delta_minutes: int | None  # 學生回饋：比預估早（負）/ 晚（正）幾分鐘；None = 還沒回饋
-    can_give_feedback: bool  # 已取餐、還沒回饋 → 可以回饋
+    feedback_delta_minutes: int | None  # 學生回饋：比預估早（負）/ 晚（正）幾分鐘；略過或還沒回饋是 None
+    feedback_skipped: bool  # 學生按了「不回報」
+    can_give_feedback: bool  # 已取餐、還沒回饋也還沒略過 → 可以回饋
     can_confirm_pickup: bool  # 可取餐 → 學生或店家都能按「我已取餐 / 已取餐」
 
 
 class OrderFeedbackCreate(SQLModel):
-    """學生回饋：比預估早（負數）或晚（正數）幾分鐘，0 = 很準。"""
+    """學生回饋：比預估早（負數）或晚（正數）幾分鐘，0 = 很準；skipped=True 表示不回報。"""
 
-    delta_minutes: int = Field(ge=-60, le=60)
+    skipped: bool = False
+    delta_minutes: int | None = Field(default=None, ge=-60, le=60)
 
 
 class OrderFeedbackResult(SQLModel):

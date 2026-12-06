@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { confirmPickup, formatNumber, formatTime, getOrder, sendFeedback, type Order, type OrderStatus } from './api'
+import { confirmPickup, formatNumber, formatTime, getOrder, sendFeedback, skipFeedback, type Order, type OrderStatus } from './api'
 import { useI18n } from './i18n'
 
 interface Props {
@@ -8,15 +8,18 @@ interface Props {
 }
 
 const STEPS: OrderStatus[] = ['pending', 'preparing', 'ready', 'picked_up']
-// 取餐後回饋的快速按鈕：負數 = 比預估早，正數 = 比預估晚
-const QUICK = [-5, -2, 0, 2, 5]
+// 跟後端 config.FEEDBACK_MINUTE_OPTIONS 一樣，只是顯示用
+const MINUTE_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
 const POINTS_PER_FEEDBACK = 3 // 跟後端 config.POINTS_PER_FEEDBACK 一樣，只是顯示用
+
+type Timing = 'early' | 'on_time' | 'late'
 
 export default function OrderStatusPage({ orderId, onBack }: Props) {
   const { t, tError, lang } = useI18n()
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState('')
-  const [custom, setCustom] = useState('')
+  const [timing, setTiming] = useState<Timing | ''>('')
+  const [minutes, setMinutes] = useState(5)
   const [thanks, setThanks] = useState('')
   const [sending, setSending] = useState(false)
   const [pickingUp, setPickingUp] = useState(false)
@@ -68,7 +71,20 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
       const result = await sendFeedback(orderId, delta)
       setOrder(result.order)
       setThanks(t('feedbackThanks') + (result.points_awarded ? ` +${result.points_awarded}` : ''))
-      setCustom('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const submitSkip = async () => {
+    setSending(true)
+    setError('')
+    try {
+      const result = await skipFeedback(orderId)
+      setOrder(result.order)
+      setThanks(t('feedbackSkipped'))
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -140,31 +156,67 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
                       })}
                     </p>
                   )}
-                  <div className="quick-row">
-                    {QUICK.map((d) => (
-                      <button key={d} className={`quick ${d === 0 ? 'quick-on' : ''}`} disabled={sending} onClick={() => submitFeedback(d)}>
-                        {d === 0 ? t('onTime') : d < 0 ? t('early', { n: -d }) : t('late', { n: d })}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="custom-row">
-                    <input
-                      type="number"
-                      min={-60}
-                      max={60}
-                      value={custom}
-                      onChange={(e) => setCustom(e.target.value)}
-                      placeholder={t('custom')}
-                    />
-                    <button className="quick" disabled={custom === '' || sending} onClick={() => submitFeedback(Number(custom))}>
-                      {t('send')}
+                  <div className="timing-row" role="group" aria-label={t('feedbackTitle')}>
+                    <button
+                      type="button"
+                      className={`timing ${timing === 'early' ? 'is-on' : ''}`}
+                      disabled={sending}
+                      onClick={() => setTiming('early')}
+                    >
+                      {t('timingEarly')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`timing ${timing === 'on_time' ? 'is-on' : ''}`}
+                      disabled={sending}
+                      onClick={() => setTiming('on_time')}
+                    >
+                      {t('onTime')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`timing ${timing === 'late' ? 'is-on' : ''}`}
+                      disabled={sending}
+                      onClick={() => setTiming('late')}
+                    >
+                      {t('timingLate')}
                     </button>
                   </div>
+                  {timing !== 'on_time' && (
+                    <div className="minutes-row">
+                      <select
+                        value={minutes}
+                        disabled={sending || timing === ''}
+                        aria-label={t('minutesUnit')}
+                        onChange={(e) => setMinutes(Number(e.target.value))}
+                      >
+                        {MINUTE_OPTIONS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                      <span>{t('minutesUnit')}</span>
+                    </div>
+                  )}
+                  <button
+                    className="primary"
+                    disabled={sending || timing === ''}
+                    onClick={() =>
+                      submitFeedback(timing === 'on_time' ? 0 : timing === 'early' ? -minutes : minutes)
+                    }
+                  >
+                    {t('send')}
+                  </button>
+                  <button type="button" className="skip" disabled={sending} onClick={submitSkip}>
+                    {t('skipFeedback')}
+                  </button>
                   <p className="muted small">{t('feedbackHint', { n: POINTS_PER_FEEDBACK })}</p>
                 </>
               ) : (
                 <>
                   {thanks && <p className="success">{thanks}</p>}
+                  {!thanks && order.feedback_skipped && <p>{t('feedbackSkipped')}</p>}
                   {order.feedback_delta_minutes !== null && (
                     <p>{t('feedbackGiven', { what: describe(order.feedback_delta_minutes) })}</p>
                   )}

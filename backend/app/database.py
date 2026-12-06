@@ -32,11 +32,19 @@ def create_db_and_tables() -> None:
 
     # 舊版資料庫（還有學生排隊回報、沒有取餐號碼）的欄位不一樣，create_all 不會幫忙改欄位。
     # 偵測到就提醒重建，而不是跑到一半才出現看不懂的錯誤。
-    from sqlalchemy import inspect
+    from sqlalchemy import inspect, text
 
-    columns = {c["name"] for c in inspect(engine).get_columns("order")}
+    inspector = inspect(engine)
+    columns = {c["name"] for c in inspector.get_columns("order")}
     if "pickup_number" not in columns or "phone" not in columns:
         raise RuntimeError("資料庫是舊版格式，請在 backend/ 執行 `python seed.py` 重建（或直接重跑 `python demo.py`）")
+
+    # create_all 不會幫現有的表加欄位；「不回報」需要 skipped 欄位，有舊庫就補上。
+    if "orderfeedback" in inspector.get_table_names():
+        fb_columns = {c["name"] for c in inspector.get_columns("orderfeedback")}
+        if "skipped" not in fb_columns:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE orderfeedback ADD COLUMN skipped BOOLEAN NOT NULL DEFAULT 0"))
 
 
 def get_session() -> Generator[Session, None, None]:
