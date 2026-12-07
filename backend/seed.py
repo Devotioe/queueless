@@ -18,6 +18,9 @@ seed.py —— 放一些範例資料（店家、菜單、訂單、取餐後回�
   ⏸ 休息中：胖子炸雞（示範「暫停接單」）
 每家店也有幾張今天稍早已取餐的訂單（讓號碼從 1 開始往上排、也提供「實際製作時間」），
 部分店家附上取餐後回饋（比預估早 / 晚幾分鐘），店家端會看到準確度統計。
+這些佇列訂單會掛在虛構的其他顧客名下；課堂 demo 學生「陳小美 / 0912345678」
+不會有任何種子訂單或點數，重新 seed 後學生端是空的，點數從 0 開始。
+大隻佬食堂的歷史報表訂單不留姓名和手機（匿名）。
 
 【報表 demo】各品項都有「示範成本」（約售價的 38–50%）；大隻佬食堂的「紅油抄手」故意不設成本，
 用來示範「未設定成本」的提示。大隻佬食堂另外有從去年 1 月到昨天的歷史已取餐訂單（亂數但固定種子），
@@ -152,9 +155,13 @@ SAMPLE_STORES = [
 ]
 
 
-# 範例顧客的姓名與手機（虛構），輪流使用
+# 課堂 demo 學生（DEMO.md 預備顧客）。種子資料不可使用這個身分，
+# 否則學生一端開 app、一填這個手機就會看到別人的等候／歷史訂單。
+DEMO_STUDENT_NAME = "陳小美"
+DEMO_STUDENT_PHONE = "0912345678"
+
+# 範例顧客的姓名與手機（虛構），輪流掛在店家佇列訂單上。不含上面的 demo 學生。
 SAMPLE_CUSTOMERS = [
-    ("陳小美", "0912345678"),
     ("林志偉", "0922333444"),
     ("黃雅婷", "0933123456"),
     ("張家豪", "0955678901"),
@@ -348,7 +355,18 @@ def seed() -> None:
                 session.add(fb)
             order_count += len(orders) + len(history)
         session.commit()
+
+        # 再確認一次：demo 學生身上不能留下種子訂單或點數
+        from sqlmodel import select
+        leftover_orders = session.exec(select(Order).where(Order.phone == DEMO_STUDENT_PHONE)).all()
+        leftover_points = session.exec(select(PointEntry).where(PointEntry.phone == DEMO_STUDENT_PHONE)).all()
+        if leftover_orders or leftover_points:
+            raise RuntimeError(
+                f"種子資料不可掛在 {DEMO_STUDENT_NAME} / {DEMO_STUDENT_PHONE} 名下"
+                f"（訂單 {len(leftover_orders)}、點數 {len(leftover_points)}）"
+            )
     print(f"已建立 {len(SAMPLE_STORES)} 家範例店家、{order_count} 張範例訂單 ✅")
+    print(f"課堂 demo 學生（{DEMO_STUDENT_NAME} / {DEMO_STUDENT_PHONE}）沒有種子訂單，點數從 0 開始")
 
 
 if __name__ == "__main__":

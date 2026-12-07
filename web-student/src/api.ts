@@ -146,6 +146,10 @@ export function formatTime(iso: string, locale: string): string {
   return parseTime(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 }
 
+export function formatDateTime(iso: string, locale: string): string {
+  return parseTime(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
 // ---- 學生端用到的 API ----
 export function getStores(filters: StoreFilters = {}) {
   // URLSearchParams 會幫我們把中文等特殊字元正確編碼進網址

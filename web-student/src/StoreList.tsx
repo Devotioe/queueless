@@ -23,7 +23,6 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
   const [maxWait, setMaxWait] = useState<number | ''>('')
 
   const activeOrders = myOrders.filter((o) => !isFinishedOrder(o))
-  const historyOrders = myOrders.filter((o) => isFinishedOrder(o))
 
   useEffect(() => {
     getCategories().then(setCategories).catch(() => {})
@@ -49,36 +48,16 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
 
   return (
     <section>
-      {(activeOrders.length > 0 || historyOrders.length > 0) && (
+      {activeOrders.length > 0 && (
         <div className="card">
           <h3>{t('myOrders')}</h3>
-          {activeOrders.length > 0 ? (
-            <div className="chips">
-              {activeOrders.map((o) => (
-                <button key={o.id} className="chip" onClick={() => onSelectOrder(o.id)}>
-                  {o.store} {formatNumber(o.number)}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="muted small">{t('noActiveOrders')}</p>
-          )}
-          {historyOrders.length > 0 && (
-            <details className="order-history">
-              <summary>
-                {t('orderHistory')}
-                <span className="muted"> ({historyOrders.length})</span>
-              </summary>
-              <div className="chips">
-                {historyOrders.map((o) => (
-                  <button key={o.id} className="chip chip-history" onClick={() => onSelectOrder(o.id)}>
-                    {o.store} {formatNumber(o.number)}
-                    {o.status ? ` · ${t(`status.${o.status}`)}` : ''}
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
+          <div className="chips">
+            {activeOrders.map((o) => (
+              <button key={o.id} className="chip" onClick={() => onSelectOrder(o.id)}>
+                {o.store} {formatNumber(o.number)}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

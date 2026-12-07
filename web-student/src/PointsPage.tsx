@@ -3,22 +3,21 @@ import { formatTime, getPoints, normalizePhone, type PointsSummary } from './api
 import { useI18n } from './i18n'
 
 interface Props {
-  name: string
   phone: string
-  onNameChange: (name: string) => void
-  onPhoneChange: (phone: string) => void
+  onGoAccount: () => void
   onBack: () => void
 }
 
-export default function PointsPage({ name, phone, onNameChange, onPhoneChange, onBack }: Props) {
+export default function PointsPage({ phone, onGoAccount, onBack }: Props) {
   const { t, tError, lang } = useI18n()
   const [summary, setSummary] = useState<PointsSummary | null>(null)
   const [error, setError] = useState('')
+  const normalized = normalizePhone(phone)
 
   useEffect(() => {
-    const normalized = normalizePhone(phone)
     if (!normalized) {
       setSummary(null)
+      setError('')
       return
     }
     const timer = setTimeout(() => {
@@ -30,7 +29,7 @@ export default function PointsPage({ name, phone, onNameChange, onPhoneChange, o
         .catch((e: Error) => setError(e.message))
     }, 300)
     return () => clearTimeout(timer)
-  }, [phone])
+  }, [normalized])
 
   const reasonLabel = (reason: string) =>
     reason === 'order_completed' ? t('reason.order_completed') : reason === 'eta_feedback' ? t('reason.eta_feedback') : reason
@@ -41,25 +40,14 @@ export default function PointsPage({ name, phone, onNameChange, onPhoneChange, o
         {t('back')}
       </button>
       <h2>{t('pointsTitle')}</h2>
-      <div className="grid2">
-        <label className="field">
-          {t('name')}
-          <input value={name} onChange={(e) => onNameChange(e.target.value)} placeholder={t('namePlaceholder')} maxLength={30} />
-        </label>
-        <label className="field">
-          {t('phone')}
-          <input
-            value={phone}
-            onChange={(e) => onPhoneChange(e.target.value)}
-            placeholder={t('phonePlaceholder')}
-            inputMode="tel"
-            autoComplete="tel"
-            maxLength={20}
-          />
-        </label>
-      </div>
-      {phone.trim() && !normalizePhone(phone) && <p className="error">{t('phoneInvalid')}</p>}
-      <p className="muted small">{t('loginLater')}</p>
+      {!normalized && (
+        <>
+          <p className="muted">{t('needAccount')}</p>
+          <button type="button" className="primary" onClick={onGoAccount}>
+            {t('goAccount')}
+          </button>
+        </>
+      )}
       {error && <p className="error">{tError(error)}</p>}
       {summary && (
         <>
