@@ -19,11 +19,16 @@ seed.py —— 放一些範例資料（店家、菜單、訂單、取餐後回�
 每家店也有幾張今天稍早已取餐的訂單（讓號碼從 1 開始往上排、也提供「實際製作時間」），
 部分店家附上取餐後回饋（比預估早 / 晚幾分鐘），店家端會看到準確度統計。
 
+【報表 demo】各品項都有「示範成本」（約售價的 38–50%）；大隻佬食堂的「紅油抄手」故意不設成本，
+用來示範「未設定成本」的提示。大隻佬食堂另外有從去年 1 月到昨天的歷史已取餐訂單（亂數但固定種子），
+今天也有稍早時段的訂單，所以「今天 / 本月 / 本年」報表一開始就有資料（只有重新 seed 才會產生）。
+
 課堂 demo 預設店家是 id=6「大隻佬食堂」：
   http://localhost:5174/?store=6#board  與  #calling
 """
 
-from datetime import timedelta
+import random
+from datetime import date, datetime, timedelta
 
 from sqlmodel import Session, SQLModel
 
@@ -32,7 +37,7 @@ from app import config
 from app.models import (
     MenuItem, Order, OrderFeedback, OrderItem, OrderSource, OrderStatus, PointEntry, Store, utc_now,
 )
-from app.services import business_date
+from app.services import BUSINESS_TZ, business_date
 
 # 店名、位置為政大周邊真實商家；菜單盡量依公開資料，標「示範價」者僅供 demo。
 # queue = (今天已取餐, 可取餐, 製作中, 已下單, [取餐後回饋：早(-)/晚(+)幾分鐘])
@@ -172,7 +177,7 @@ SAMPLE_CUSTOMERS = [
 ]
 
 
-def build_orders(store: Store, queue: tuple, now) -> tuple[list[Order], list[OrderFeedback]]:
+def build_orders(store: Store, queue: tuple, now, number_offset: int = 0) -> tuple[list[Order], list[OrderFeedback]]:
     """依 queue 設定產生今天的訂單：號碼從 1 開始，線上 / 櫃台交錯，時間由早到晚。"""
     done, ready, preparing, pending, feedback = queue
     prep = store.avg_prep_minutes
@@ -184,7 +189,7 @@ def build_orders(store: Store, queue: tuple, now) -> tuple[list[Order], list[Ord
     total = len(statuses)
     orders: list[Order] = []
     for idx, status in enumerate(statuses):
-        number = idx + 1
+        number = idx + 1 + number_offset
         # 每 3 張有 1 張是櫃台點的；櫃台客人一半不留姓名和手機（現場沒報）
         source = OrderSource.counter if number % 3 == 0 else OrderSource.online
         name, phone = SAMPLE_CUSTOMERS[(store.id * 3 + idx) % len(SAMPLE_CUSTOMERS)]
@@ -219,6 +224,85 @@ def build_orders(store: Store, queue: tuple, now) -> tuple[list[Order], list[Ord
     return orders, feedbacks
 
 
+# ---------------------------------------------------------------------------
+# 報表用的歷史訂單（只給大隻佬食堂）：亂數但固定種子，每次 seed 結果一樣
+# ---------------------------------------------------------------------------
+HISTORY_STORE_NAME = "大隻佬食堂"
+ITEM_WEIGHTS = [38, 17, 20, 15, 10]  # 對應菜單順序：牛肉麵 / 半筋半肉 / 蔥燒雞腿乾麵 / 紅燒牛肉飯 / 紅油抄手
+HOUR_WEIGHTS = {8: 1, 9: 3, 10: 4, 11: 10, 12: 22, 13: 14, 14: 3, 15: 2, 16: 3, 17: 7, 18: 9, 19: 3, 20: 1}
+
+
+def _local_to_utc(d: date, hour: int, minute: int) -> datetime:
+    return datetime(d.year, d.month, d.day, hour, minute, tzinfo=BUSINESS_TZ).astimezone(utc_now().tzinfo)
+
+
+def _history_order(store: Store, rng: random.Random, d: date, hour: int, number: int) -> Order:
+    """一張已取餐的歷史訂單：1~3 種品項，偶爾買 2 份。"""
+    menu = store.menu_items
+    lines = rng.choices(range(len(menu)), weights=ITEM_WEIGHTS[: len(menu)], k=rng.choices([1, 2, 3], [60, 30, 10])[0])
+    picked = sorted(set(lines))
+    created = _local_to_utc(d, hour, rng.randrange(0, 60))
+    ready = created + timedelta(minutes=1 + store.avg_prep_minutes + rng.choice([0, 1, -1, 0]))
+    order = Order(
+        store_id=store.id, source=OrderSource.counter if rng.random() < 0.3 else OrderSource.online,
+        business_date=d.isoformat(), pickup_number=number, status=OrderStatus.picked_up,
+        created_at=created, started_at=created + timedelta(minutes=1), ready_at=ready,
+        picked_up_at=ready + timedelta(minutes=1), updated_at=ready + timedelta(minutes=1),
+        initial_wait_minutes=store.avg_prep_minutes * 2,
+        initial_estimated_ready_at=created + timedelta(minutes=store.avg_prep_minutes * 2),
+    )
+    order.items = []
+    for i in picked:
+        qty = 2 if rng.random() < 0.15 else 1
+        order.items.append(OrderItem(menu_item_id=menu[i].id, name=menu[i].name, unit_price=menu[i].price, quantity=qty))
+    order.total_price = sum(it.unit_price * it.quantity for it in order.items)
+    return order
+
+
+def build_history(store: Store, now) -> tuple[list[Order], int]:
+    """回傳 (歷史訂單, 今天稍早已經用掉的取餐號碼數)。去年 1 月 1 日到昨天 + 今天稍早的時段。"""
+    rng = random.Random(20261207)
+    today = date.fromisoformat(business_date(now))
+    d = date(today.year - 1, 1, 1)
+    orders: list[Order] = []
+    hours = list(HOUR_WEIGHTS)
+    weights = list(HOUR_WEIGHTS.values())
+    while d < today:
+        if d.weekday() >= 5:
+            n = rng.choice([0, 0, 2, 4])  # 週末學生少
+        else:
+            base = 30
+            if d.month in (7, 8):
+                base = 8  # 暑假
+            elif d.month in (1, 2) and (d.month == 2 or d.day > 15):
+                base = 12  # 寒假
+            n = max(0, int(rng.gauss(base, base * 0.18)))
+        hrs = sorted(rng.choices(hours, weights=weights, k=n))
+        for number, h in enumerate(hrs, start=1):
+            orders.append(_history_order(store, rng, d, h, number))
+        d += timedelta(days=1)
+
+    # 今天稍早（8 點到現在的前一個小時）：讓「今天」的小時圖不是只有最後幾分鐘
+    local_now = now.astimezone(BUSINESS_TZ)
+    earlier_hours = sorted(rng.choices(
+        [h for h in hours if h < local_now.hour], weights=[HOUR_WEIGHTS[h] for h in hours if h < local_now.hour], k=18,
+    )) if local_now.hour > 8 else []
+    for number, h in enumerate(earlier_hours, start=1):
+        orders.append(_history_order(store, rng, today, h, number))
+    return orders, len(earlier_hours)
+
+
+# 示範成本：大約售價的 38–50%。大隻佬食堂用手動指定的值，其中「紅油抄手」故意不設
+STORE6_COSTS = {"牛肉麵": 58, "半筋半肉牛肉麵": 72, "蔥燒雞腿乾麵": 52, "紅燒牛肉飯": 60, "紅油抄手": None}
+
+
+def demo_cost(store_name: str, item_name: str, price: int) -> int | None:
+    if store_name == HISTORY_STORE_NAME:
+        return STORE6_COSTS.get(item_name)
+    ratio = 0.38 + (sum(map(ord, store_name + item_name)) % 13) / 100  # 0.38 ~ 0.50，固定不隨機
+    return round(price * ratio)
+
+
 def seed() -> None:
     from app import models  # noqa: F401  （確保資料表定義已載入）
 
@@ -237,11 +321,16 @@ def seed() -> None:
             queue = data.pop("queue")
             store = Store(**data)  # ** 把字典展開成關鍵字參數：Store(name=..., category=..., ...)
             # 透過 Relationship 直接把菜單掛在店家底下，commit 時會一起存進去
-            store.menu_items = [MenuItem(name=n, price=p) for n, p in menu]
+            store.menu_items = [MenuItem(name=n, price=p, unit_cost=demo_cost(store.name, n, p)) for n, p in menu]
             session.add(store)
             session.flush()  # 先拿到 store.id 和菜單 id，下面的訂單要用
 
-            orders, feedbacks = build_orders(store, queue, now)
+            history: list[Order] = []
+            used_numbers = 0
+            if store.name == HISTORY_STORE_NAME:
+                history, used_numbers = build_history(store, now)
+            orders, feedbacks = build_orders(store, queue, now, number_offset=used_numbers)
+            session.add_all(history)
             session.add_all(orders)
             session.flush()
             # 回饋掛在「已取餐」的訂單上，並給點數（跟真的回饋一樣）
@@ -257,7 +346,7 @@ def seed() -> None:
                     session.add(PointEntry(phone=order.phone, delta=config.POINTS_PER_FEEDBACK,
                                            reason="eta_feedback", order_id=order.id, created_at=fb.created_at))
                 session.add(fb)
-            order_count += len(orders)
+            order_count += len(orders) + len(history)
         session.commit()
     print(f"已建立 {len(SAMPLE_STORES)} 家範例店家、{order_count} 張範例訂單 ✅")
 

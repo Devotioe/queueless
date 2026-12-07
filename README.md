@@ -9,6 +9,7 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**. Toasts slide down in two stages: a yellow **Order accepted — preparing** when the shop starts making it, then a red **Your order is ready!** when it is done (the tab title also changes). Tapping the toast opens the order
 - ⏱ After pickup, students say whether it felt **earlier, on time, or later than estimated**, then pick **how many minutes** from a dropdown (1–10, 15, 20, 25, 30). They can also tap **Skip** if they do not want to report; skipped answers are ignored by calibration. This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
 - ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone.
+- 📊 **Shop reports** (`#reports`): today / this month / this year (or pick a day, month, year): orders, revenue, cost, profit and margin, a revenue chart (by hour / day / month), a sortable per-item table, and CSV export. Each menu item can have a **unit cost** (`#costs`); items without a cost still count toward revenue but are left out of profit and flagged "No cost set". Only **picked-up** orders count. 🔒 This data stays in the shop's own database and is never sent to Queueless; costs are never exposed by the student API
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with name + mobile number (not a student ID)
 
@@ -174,6 +175,9 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |
 | PATCH | `/store/{id}/open` | Pause / resume ordering |
 | PATCH | `/store/{id}/prep` | Set minutes per order |
+| GET | `/store/{id}/menu` | Shop-side menu including `unit_cost` (the student `/stores/{id}/menu` never includes cost) |
+| PATCH | `/store/{id}/menu/{item_id}/cost` | Set or clear an item's unit cost: `{"unit_cost": 58}` / `{"unit_cost": null}` |
+| GET | `/store/{id}/report?period=day\|month\|year&date=` | Revenue / cost / profit report (`date` = `YYYY-MM-DD` / `YYYY-MM` / `YYYY`, default = current) |
 | GET | `/store/{id}/orders` | Store order board (online + counter) |
 | POST | `/store/{id}/orders` | Counter order (name and mobile both optional; points accrue if a mobile number is given) |
 | PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up). Pickup can also be confirmed by the student. Points go to the phone owner either way. |

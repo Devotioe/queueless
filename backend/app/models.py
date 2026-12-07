@@ -103,6 +103,8 @@ class MenuItem(SQLModel, table=True):
     name: str
     price: int  # 新台幣，用整數就好
     is_available: bool = True
+    # 單位成本（新台幣）：店家自己設定，只在店家端 / 報表使用；學生端 API 不會回傳。None = 還沒設定
+    unit_cost: int | None = None
 
     store: Store | None = Relationship(back_populates="menu_items")
 
@@ -256,11 +258,64 @@ class PointsSummary(SQLModel):
 
 
 class MenuItemRead(SQLModel):
+    """學生端看到的菜單：刻意不含成本。"""
+
     id: int
     store_id: int
     name: str
     price: int
     is_available: bool
+
+
+class MenuItemAdmin(MenuItemRead):
+    """店家端看到的菜單：多了單位成本（None = 未設定）。"""
+
+    unit_cost: int | None
+
+
+class MenuItemCostUpdate(SQLModel):
+    """店家設定某個品項的單位成本；unit_cost=None 表示清除（未設定）。"""
+
+    unit_cost: int | None = Field(default=None, ge=0, le=100000)
+
+
+class ReportTotals(SQLModel):
+    order_count: int
+    revenue: int  # 營收（所有已取餐訂單）
+    cost: int  # 成本（只算「有設定成本」的品項）
+    profit: int  # 盈餘 = 有設定成本的品項營收 − 成本
+    margin_pct: float | None  # 毛利率 = 盈餘 ÷ 有設定成本的品項營收；沒有任何成本資料時是 None
+    costed_revenue: int  # 有設定成本的品項營收
+    uncosted_revenue: int  # 還沒設定成本的品項營收（不列入盈餘）
+
+
+class ReportItem(SQLModel):
+    menu_item_id: int
+    name: str
+    quantity: int
+    revenue: int
+    unit_cost: int | None
+    cost: int | None  # 未設定成本 = None
+    profit: int | None
+
+
+class ReportPoint(SQLModel):
+    label: str  # 今天 = 小時 "08"；本月 = 日 "07"；本年 = 月 "03"
+    orders: int
+    revenue: int
+    profit: int  # 只含有設定成本的品項
+
+
+class StoreReport(SQLModel):
+    store_id: int
+    period: str  # day / month / year
+    date: str  # 對應 period 的 YYYY-MM-DD / YYYY-MM / YYYY
+    start_date: str
+    end_date: str
+    totals: ReportTotals
+    items: list[ReportItem]
+    series: list[ReportPoint]
+    uncosted_item_count: int  # 這段期間有賣、但沒設定成本的品項數
 
 
 class OrderItemCreate(SQLModel):

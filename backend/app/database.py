@@ -39,6 +39,13 @@ def create_db_and_tables() -> None:
     if "pickup_number" not in columns or "phone" not in columns:
         raise RuntimeError("資料庫是舊版格式，請在 backend/ 執行 `python seed.py` 重建（或直接重跑 `python demo.py`）")
 
+    # 品項成本（報表用）：舊庫沒有 unit_cost 欄位就補上，既有菜單成本留空
+    if "menuitem" in inspector.get_table_names():
+        mi_columns = {c["name"] for c in inspector.get_columns("menuitem")}
+        if "unit_cost" not in mi_columns:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE menuitem ADD COLUMN unit_cost INTEGER"))
+
     # create_all 不會幫現有的表加欄位；「不回報」需要 skipped 欄位，有舊庫就補上。
     if "orderfeedback" in inspector.get_table_names():
         fb_columns = {c["name"] for c in inspector.get_columns("orderfeedback")}

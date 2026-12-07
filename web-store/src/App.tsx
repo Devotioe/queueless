@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import CallingScreen from './CallingScreen'
+import CostsPage from './CostsPage'
 import CounterPage from './CounterPage'
 import OrderBoard from './OrderBoard'
+import ReportsPage from './ReportsPage'
 import Settings from './Settings'
 import StorePanel from './StorePanel'
 import { getStoreAdmin, getStores, type Store, type StoreAdmin } from './api'
@@ -10,12 +12,12 @@ import { useI18n } from './i18n'
 // 目前沒有登入：店家先從下拉選單選「我是哪一家店」，選擇會記在瀏覽器裡
 const STORE_KEY = 'queueless.storeId'
 
-// 三個畫面用網址的 # 切換（#counter / #board / #calling），重新整理也會留在同一個畫面，
+// 畫面用網址的 # 切換（#counter / #board / #calling / #reports / #costs），重新整理也會留在同一個畫面，
 // 叫號螢幕可以直接在另一個視窗開 http://localhost:5174/#calling 投影出來
-type Tab = 'counter' | 'board' | 'calling'
+type Tab = 'counter' | 'board' | 'calling' | 'reports' | 'costs'
 const readTab = (): Tab => {
   const hash = window.location.hash.replace('#', '')
-  return hash === 'counter' || hash === 'calling' ? hash : 'board'
+  return hash === 'counter' || hash === 'calling' || hash === 'reports' || hash === 'costs' ? hash : 'board'
 }
 
 export default function App() {
@@ -105,15 +107,25 @@ export default function App() {
       {store && (
         <>
           <nav className="tabs">
-            {(['counter', 'board', 'calling'] as Tab[]).map((name) => (
+            {(['counter', 'board', 'calling', 'reports', 'costs'] as Tab[]).map((name) => (
               <button key={name} className={tab === name ? 'tab active' : 'tab'} onClick={() => go(name)}>
-                {name === 'counter' ? t('tabCounter') : name === 'board' ? t('tabBoard') : t('tabCalling')}
+                {name === 'counter'
+                  ? t('tabCounter')
+                  : name === 'board'
+                    ? t('tabBoard')
+                    : name === 'calling'
+                      ? t('tabCalling')
+                      : name === 'reports'
+                        ? t('tabReports')
+                        : t('tabCosts')}
               </button>
             ))}
           </nav>
           <StorePanel store={store} onChange={setAdmin} />
           {tab === 'counter' && <CounterPage key={store.id} store={store} onOrdered={loadAdmin} />}
           {tab === 'board' && <OrderBoard key={store.id} store={store} onChanged={loadAdmin} />}
+          {tab === 'reports' && <ReportsPage key={store.id} store={store} onGoCosts={() => go('costs')} />}
+          {tab === 'costs' && <CostsPage key={store.id} store={store} />}
         </>
       )}
     </div>

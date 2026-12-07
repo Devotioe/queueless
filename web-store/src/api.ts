@@ -46,6 +46,52 @@ export interface MenuItem {
   is_available: boolean
 }
 
+// 店家端菜單：多了單位成本（學生端 API 不會回傳成本）
+export interface MenuItemAdmin extends MenuItem {
+  unit_cost: number | null
+}
+
+export type ReportPeriod = 'day' | 'month' | 'year'
+
+export interface ReportTotals {
+  order_count: number
+  revenue: number
+  cost: number
+  profit: number
+  margin_pct: number | null
+  costed_revenue: number
+  uncosted_revenue: number
+}
+
+export interface ReportItem {
+  menu_item_id: number
+  name: string
+  quantity: number
+  revenue: number
+  unit_cost: number | null
+  cost: number | null
+  profit: number | null
+}
+
+export interface ReportPoint {
+  label: string
+  orders: number
+  revenue: number
+  profit: number
+}
+
+export interface StoreReport {
+  store_id: number
+  period: ReportPeriod
+  date: string
+  start_date: string
+  end_date: string
+  totals: ReportTotals
+  items: ReportItem[]
+  series: ReportPoint[]
+  uncosted_item_count: number
+}
+
 export interface OrderItem {
   menu_item_id: number
   name: string
@@ -143,3 +189,16 @@ export const setStoreOpen = (storeId: number, isOpen: boolean) =>
   request<StoreAdmin>(`/store/${storeId}/open`, { method: 'PATCH', body: JSON.stringify({ is_open: isOpen }) })
 export const setStorePrep = (storeId: number, minutes: number) =>
   request<StoreAdmin>(`/store/${storeId}/prep`, { method: 'PATCH', body: JSON.stringify({ avg_prep_minutes: minutes }) })
+
+// ---- 品項成本與報表：全部只呼叫「自己的」後端（API_BASE_URL），沒有任何第三方 / 外部服務 ----
+export const getMenuAdmin = (storeId: number) => request<MenuItemAdmin[]>(`/store/${storeId}/menu`)
+export const setItemCost = (storeId: number, itemId: number, unitCost: number | null) =>
+  request<MenuItemAdmin>(`/store/${storeId}/menu/${itemId}/cost`, {
+    method: 'PATCH',
+    body: JSON.stringify({ unit_cost: unitCost }),
+  })
+export const getReport = (storeId: number, period: ReportPeriod, date?: string | null) => {
+  const params = new URLSearchParams({ period })
+  if (date) params.set('date', date)
+  return request<StoreReport>(`/store/${storeId}/report?${params}`)
+}

@@ -8,12 +8,17 @@ TODO（之後的階段）：加上店家登入驗證，確認「你真的是這�
      ⚠️ 現在任何人都能操作任何一家店，只適合開發測試。
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
 from app.database import get_session
 from app.models import (
     CounterOrderCreate,
+    MenuItem,
+    MenuItemAdmin,
+    MenuItemCostUpdate,
     Order,
     OrderRead,
     OrderSource,
@@ -23,8 +28,10 @@ from app.models import (
     StoreAdmin,
     StoreOpenUpdate,
     StorePrepUpdate,
+    StoreReport,
 )
 from app.phone import normalize_name, normalize_phone
+from app.reports import build_report
 from app.services import advance_order, create_order, mark_picked_up, order_to_read, store_to_admin
 
 # prefix：這個 router 裡所有網址前面都會自動加上 /store/{store_id}
@@ -106,3 +113,41 @@ def update_order_status(store_id: int, order_id: int, data: OrderStatusUpdate, s
     if data.status == OrderStatus.picked_up:
         return order_to_read(session, mark_picked_up(session, order))
     return order_to_read(session, advance_order(session, order, data.status))
+
+
+# ---------------------------------------------------------------------------
+# 品項成本與報表（資料只在這個後端的資料庫裡，不會傳到任何外部服務）
+# ---------------------------------------------------------------------------
+
+
+@router.get("/menu", response_model=list[MenuItemAdmin])
+def list_menu_with_cost(store_id: int, session: Session = Depends(get_session)):
+    """店家端的菜單：含單位成本（學生端的 /stores/{id}/menu 不會回傳成本）。"""
+    get_store_or_404(store_id, session)
+    return session.exec(select(MenuItem).where(MenuItem.store_id == store_id).order_by(MenuItem.id)).all()
+
+
+@router.patch("/menu/{item_id}/cost", response_model=MenuItemAdmin)
+def set_item_cost(store_id: int, item_id: int, data: MenuItemCostUpdate, session: Session = Depends(get_session)):
+    """設定（或清除）某個品項的單位成本。"""
+    get_store_or_404(store_id, session)
+    item = session.get(MenuItem, item_id)
+    if item is None or item.store_id != store_id:
+        raise HTTPException(status_code=404, detail="這家店沒有這個品項")
+    item.unit_cost = data.unit_cost
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return item
+
+
+@router.get("/report", response_model=StoreReport)
+def get_report(
+    store_id: int,
+    period: Literal["day", "month", "year"] = "day",
+    date: str | None = Query(default=None, description="day=YYYY-MM-DD、month=YYYY-MM、year=YYYY；不填 = 今天 / 本月 / 本年"),
+    session: Session = Depends(get_session),
+):
+    """營收 / 成本 / 盈餘報表。只計已取餐的訂單，成本沒設定的品項不列入盈餘。"""
+    get_store_or_404(store_id, session)
+    return build_report(session, store_id, period, date)
