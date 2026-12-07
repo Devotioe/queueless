@@ -1,54 +1,162 @@
-/* 學生端樣式：以手機為主，最寬 480px，在電腦上也會置中 */
+/* 學生端樣式：以手機為主，最寬 480px，在電腦上也會置中。顏色走 CSS 變數，方便淺色 / 暗色切換。 */
 * { box-sizing: border-box; }
-body {
+
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --fg: #1f2328;
+  --card: #ffffff;
+  --border: #e3e5e8;
+  --muted: #6b7280;
+  --brand: #1e6b52;
+  --brand-text: #ffffff;
+  --brand-soft: #3d9b78;
+  --link: #1e6b52;
+  --primary-disabled: #9bb8ad;
+  --error: #c0392b;
+  --success: #17643f;
+  --input-bg: #ffffff;
+  --input-border: #cccccc;
+  --step-bg: #e5e7eb;
+  --step-fg: #6b7280;
+  --closed-bg: #e5e7eb;
+  --closed-fg: #4b5563;
+  --tag-bg: #eef1f4;
+  --tag-fg: #4b5563;
+  --wait-green: #17643f;
+  --wait-yellow: #8a6100;
+  --wait-red: #a1281a;
+  --status-green-bg: #e8f8ef;
+  --status-green-border: #22a565;
+  --status-yellow-bg: #fff8e1;
+  --status-yellow-border: #f0b400;
+  --status-red-bg: #fdecea;
+  --status-red-border: #e0452f;
+  --status-closed-bg: #f3f4f6;
+  --status-closed-border: #9ca3af;
+  --number-pending-bg: #eef5fd;
+  --number-pending-border: #2f7fd8;
+  --number-ready-bg: #fff8e1;
+  --number-ready-border: #f0b400;
+  --number-picked-bg: #f3f4f6;
+  --number-picked-border: #9ca3af;
+  --ready-banner-bg: #fff3c4;
+  --ready-banner-border: #f0b400;
+  --ready-banner-fg: #1f2328;
+  --divider: #f0f1f3;
+  --panel-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  --close-bg: #f5f6f8;
+  --skip-fg: #4b5563;
+  --chip-bg: #ffffff;
+  --topbar-bg: #1e6b52;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121416;
+  --fg: #e8eaed;
+  --card: #1c1f24;
+  --border: #3a3f47;
+  --muted: #9aa0a6;
+  --brand: #1e6b52;
+  --brand-text: #ffffff;
+  --brand-soft: #4cba91;
+  --link: #4cba91;
+  --primary-disabled: #3d5c50;
+  --error: #f07a6a;
+  --success: #5dce95;
+  --input-bg: #16181c;
+  --input-border: #4a515a;
+  --step-bg: #2a2d31;
+  --step-fg: #9aa0a6;
+  --closed-bg: #2a2d31;
+  --closed-fg: #9aa0a6;
+  --tag-bg: #2a2d31;
+  --tag-fg: #c4c7cc;
+  --wait-green: #5dce95;
+  --wait-yellow: #e6b422;
+  --wait-red: #f07a6a;
+  --status-green-bg: #143226;
+  --status-green-border: #22a565;
+  --status-yellow-bg: #2a2208;
+  --status-yellow-border: #f0b400;
+  --status-red-bg: #3a1614;
+  --status-red-border: #e0452f;
+  --status-closed-bg: #2a2d31;
+  --status-closed-border: #6b7280;
+  --number-pending-bg: #152436;
+  --number-pending-border: #4d8fd8;
+  --number-ready-bg: #2a2208;
+  --number-ready-border: #f0b400;
+  --number-picked-bg: #2a2d31;
+  --number-picked-border: #6b7280;
+  --ready-banner-bg: #3a2e0a;
+  --ready-banner-border: #f0b400;
+  --ready-banner-fg: #ffe9a0;
+  --divider: #2e333a;
+  --panel-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --close-bg: #2a2d31;
+  --skip-fg: #c4c7cc;
+  --chip-bg: #1c1f24;
+  --topbar-bg: #165a45;
+}
+
+html, body {
   margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+}
+body {
   font-family: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
-  background: #f5f6f8;
-  color: #1f2328;
 }
 .app { max-width: 480px; margin: 0 auto; padding-bottom: 32px; }
 .topbar {
   position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px;
-  padding: 12px 16px; background: #1e6b52; color: white;
+  padding: 12px 16px; background: var(--topbar-bg); color: var(--brand-text);
 }
-.brand { background: none; border: none; color: white; font-size: 1.2rem; font-weight: 700; padding: 0; cursor: pointer; }
+.brand { background: none; border: none; color: var(--brand-text); font-size: 1.2rem; font-weight: 700; padding: 0; cursor: pointer; }
 main { padding: 0 16px; }
 h2 { margin: 20px 0 8px; }
 h3 { margin: 0 0 8px; font-size: 1rem; }
 .card {
   display: block; width: 100%; text-align: left; font: inherit; color: inherit;
-  background: white; border: 1px solid #e3e5e8; border-radius: 12px; padding: 14px; margin: 10px 0;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin: 10px 0;
 }
 .store-card { cursor: pointer; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.muted { color: #6b7280; font-size: 0.9rem; margin-top: 4px; }
+.muted { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
 .small { font-size: 0.85rem; margin-top: 8px; }
-.error { color: #c0392b; }
+.error { color: var(--error); }
 .badge { padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
-.closed { background: #e5e7eb; color: #4b5563; }
+.closed { background: var(--closed-bg); color: var(--closed-fg); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip, .qty button, .link, .primary { font: inherit; cursor: pointer; }
-.chip { border: 1px solid #1e6b52; color: #1e6b52; background: white; border-radius: 999px; padding: 4px 12px; }
-.link { background: none; border: none; color: #1e6b52; padding: 12px 0 0; }
+.chip { border: 1px solid var(--link); color: var(--link); background: var(--chip-bg); border-radius: 999px; padding: 4px 12px; }
+.chip-history { border-color: var(--border); color: var(--muted); }
+.link { background: none; border: none; color: var(--link); padding: 12px 0 0; }
 .qty { display: flex; align-items: center; gap: 10px; }
-.qty button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #ccc; background: white; font-size: 1.1rem; }
+.qty button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--input-border); background: var(--input-bg); color: inherit; font-size: 1.1rem; }
 .primary {
   width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
-  background: #1e6b52; color: white; font-weight: 700; font-size: 1rem;
+  background: var(--brand); color: var(--brand-text); font-weight: 700; font-size: 1rem;
 }
-.primary:disabled { background: #9bb8ad; cursor: not-allowed; }
+.primary:disabled { background: var(--primary-disabled); cursor: not-allowed; }
 .steps { display: flex; list-style: none; padding: 0; margin: 16px 0; gap: 4px; }
-.steps li { flex: 1; text-align: center; padding: 8px 0; border-radius: 8px; background: #e5e7eb; color: #6b7280; font-size: 0.85rem; }
-.steps li.done { background: #1e6b52; color: white; }
-.ready-banner { background: #fff3c4; border: 2px solid #f0b400; border-radius: 12px; padding: 14px; font-weight: 700; margin: 12px 0; }
+.steps li { flex: 1; text-align: center; padding: 8px 0; border-radius: 8px; background: var(--step-bg); color: var(--step-fg); font-size: 0.85rem; }
+.steps li.done { background: var(--brand); color: var(--brand-text); }
+.ready-banner {
+  background: var(--ready-banner-bg); border: 2px solid var(--ready-banner-border); color: var(--ready-banner-fg);
+  border-radius: 12px; padding: 14px; font-weight: 700; margin: 12px 0;
+}
 .items { list-style: none; padding: 0; margin: 10px 0; }
 .items li { padding: 4px 0; }
 
 /* ---- 店家列表：搜尋 / 篩選 / 紅綠燈 ---- */
-.points-btn { margin-left: auto; background: rgba(255,255,255,0.15); color: white; border: none; border-radius: 999px; padding: 6px 12px; font: inherit; cursor: pointer; }
+.points-btn { margin-left: auto; background: rgba(255,255,255,0.15); color: var(--brand-text); border: none; border-radius: 999px; padding: 6px 12px; font: inherit; cursor: pointer; }
 .filters { display: flex; flex-direction: column; gap: 8px; }
 .search, .filter-row select, .field input, .form input {
-  font: inherit; padding: 10px; border: 1px solid #ccc; border-radius: 8px; background: white; width: 100%;
+  font: inherit; padding: 10px; border: 1px solid var(--input-border); border-radius: 8px; background: var(--input-bg); color: inherit; width: 100%;
 }
 .filter-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .filter-row select { padding: 8px 4px; font-size: 0.9rem; }
@@ -61,65 +169,71 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; font-size: 0.85rem; }
 .legend span { display: inline-flex; align-items: center; gap: 4px; }
 .legend .dot { display: inline-block; width: 10px; height: 10px; }
-.tag { font-size: 0.75rem; background: #eef1f4; color: #4b5563; border-radius: 6px; padding: 1px 6px; }
+.tag { font-size: 0.75rem; background: var(--tag-bg); color: var(--tag-fg); border-radius: 6px; padding: 1px 6px; }
 .wait { font-weight: 700; white-space: nowrap; }
-.wait-green { color: #17643f; }
-.wait-yellow { color: #8a6100; }
-.wait-red { color: #a1281a; }
+.wait-green { color: var(--wait-green); }
+.wait-yellow { color: var(--wait-yellow); }
+.wait-red { color: var(--wait-red); }
+.order-history { margin-top: 10px; }
+.order-history summary {
+  cursor: pointer; font-weight: 700; font-size: 0.95rem; color: var(--fg); padding: 2px 0 8px;
+}
+.order-history .chips { margin-top: 2px; }
 
 /* ---- 店家詳細頁 ---- */
 .status-card { text-align: center; border-width: 2px; }
 .status-card .big { font-size: 1.8rem; font-weight: 800; margin-bottom: 4px; }
-.status-green { background: #e8f8ef; border-color: #22a565; }
-.status-yellow { background: #fff8e1; border-color: #f0b400; }
-.status-red { background: #fdecea; border-color: #e0452f; }
-.status-closed { background: #f3f4f6; border-color: #9ca3af; }
+.status-green { background: var(--status-green-bg); border-color: var(--status-green-border); }
+.status-yellow { background: var(--status-yellow-bg); border-color: var(--status-yellow-border); }
+.status-red { background: var(--status-red-bg); border-color: var(--status-red-border); }
+.status-closed { background: var(--status-closed-bg); border-color: var(--status-closed-border); }
 .form label, .field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; margin-top: 8px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-.success { color: #17643f; font-weight: 600; }
+.success { color: var(--success); font-weight: 600; }
 .reports { list-style: none; padding: 0; margin: 0; }
-.reports li { padding: 6px 0; border-bottom: 1px solid #f0f1f3; }
+.reports li { padding: 6px 0; border-bottom: 1px solid var(--divider); }
 .toggle { width: 100%; background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .toggle h3 { margin: 0; }
-.menu-row { padding: 8px 0; border-bottom: 1px solid #f0f1f3; }
+.menu-row { padding: 8px 0; border-bottom: 1px solid var(--divider); }
 
 /* ---- 設定（齒輪）---- */
 .settings { position: relative; }
 .gear { background: rgba(255,255,255,0.15); border: none; border-radius: 999px; width: 34px; height: 34px; font-size: 1.05rem; cursor: pointer; }
 .settings-panel {
-  position: absolute; right: 0; top: 42px; z-index: 20; width: 200px; background: white; color: #1f2328;
-  border: 1px solid #e3e5e8; border-radius: 12px; padding: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+  position: absolute; right: 0; top: 42px; z-index: 20; width: 220px; background: var(--card); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px; box-shadow: var(--panel-shadow);
 }
 .settings-title { font-weight: 700; margin-bottom: 6px; }
+.settings-title-gap { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); }
 .settings-option { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; }
-.settings-close { margin-top: 6px; width: 100%; font: inherit; padding: 6px; border-radius: 8px; border: 1px solid #ccc; background: #f5f6f8; cursor: pointer; }
+.settings-close { margin-top: 6px; width: 100%; font: inherit; padding: 6px; border-radius: 8px; border: 1px solid var(--input-border); background: var(--close-bg); color: inherit; cursor: pointer; }
 
 /* ---- 號碼佇列 / 叫號 / 取餐號碼 ---- */
 .explain { margin: -4px 0 10px; }
 .calling-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.num-chip { font-weight: 800; font-variant-numeric: tabular-nums; background: #1e6b52; color: white; border-radius: 8px; padding: 2px 10px; }
+.num-chip { font-weight: 800; font-variant-numeric: tabular-nums; background: var(--brand); color: var(--brand-text); border-radius: 8px; padding: 2px 10px; }
 .number-card { text-align: center; border-width: 2px; }
-.number-pending, .number-preparing { border-color: #2f7fd8; background: #eef5fd; }
-.number-ready { border-color: #f0b400; background: #fff8e1; }
-.number-picked_up { border-color: #9ca3af; background: #f3f4f6; }
+.number-pending, .number-preparing { border-color: var(--number-pending-border); background: var(--number-pending-bg); }
+.number-ready { border-color: var(--number-ready-border); background: var(--number-ready-bg); }
+.number-picked_up { border-color: var(--number-picked-border); background: var(--number-picked-bg); }
 .pickup-number { font-size: 4rem; font-weight: 900; letter-spacing: 0.05em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .eta-card { text-align: center; }
 .eta-ahead { font-size: 1.3rem; font-weight: 800; margin-bottom: 4px; }
 
 /* ---- 取餐後回饋（早 / 準時 / 晚 + 分鐘下拉 + 不回報）---- */
 .timing-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
-.timing { font: inherit; padding: 10px 4px; border-radius: 10px; border: 1px solid #1e6b52; background: white; color: #1e6b52; cursor: pointer; font-weight: 700; }
-.timing.is-on { background: #1e6b52; color: white; }
+.timing { font: inherit; padding: 10px 4px; border-radius: 10px; border: 1px solid var(--link); background: var(--chip-bg); color: var(--link); cursor: pointer; font-weight: 700; }
+.timing.is-on { background: var(--brand); color: var(--brand-text); }
 .timing:disabled { opacity: 0.5; cursor: not-allowed; }
 .minutes-row { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
-.minutes-row select { font: inherit; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; background: white; flex: 1; }
+.minutes-row select { font: inherit; padding: 10px 12px; border: 1px solid var(--input-border); border-radius: 8px; background: var(--input-bg); color: inherit; flex: 1; }
 .skip {
-  width: 100%; margin-top: 8px; padding: 12px; border-radius: 10px; border: 1px solid #ccc;
-  background: white; color: #4b5563; font: inherit; font-weight: 600; cursor: pointer;
+  width: 100%; margin-top: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--input-border);
+  background: var(--chip-bg); color: var(--skip-fg); font: inherit; font-weight: 600; cursor: pointer;
 }
 .skip:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* ---- 兩階段頂部通知：黃 = 店家已接單／製作中，紅 = 可以取餐 ---- */
+/* ---- 兩階段頂部通知：黃 = 店家已接單／製作中，紅 = 可以取餐。顏色固定，不受暗色模式影響。 ---- */
 .ready-toast {
   position: fixed; top: 10px; left: 50%; z-index: 1000;
   width: calc(100% - 20px); max-width: 460px;

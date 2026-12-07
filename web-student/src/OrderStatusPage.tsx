@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { confirmPickup, formatNumber, formatTime, getOrder, sendFeedback, skipFeedback, type Order, type OrderStatus } from './api'
 import { useI18n } from './i18n'
 
 interface Props {
   orderId: number
   onBack: () => void
+  onOrderChange?: (order: Order) => void
 }
 
 const STEPS: OrderStatus[] = ['pending', 'preparing', 'ready', 'picked_up']
@@ -14,8 +15,10 @@ const POINTS_PER_FEEDBACK = 3 // 跟後端 config.POINTS_PER_FEEDBACK 一樣，�
 
 type Timing = 'early' | 'on_time' | 'late'
 
-export default function OrderStatusPage({ orderId, onBack }: Props) {
+export default function OrderStatusPage({ orderId, onBack, onOrderChange }: Props) {
   const { t, tError, lang } = useI18n()
+  const onOrderChangeRef = useRef(onOrderChange)
+  onOrderChangeRef.current = onOrderChange
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState('')
   const [timing, setTiming] = useState<Timing | ''>('')
@@ -29,6 +32,7 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
       getOrder(orderId)
         .then((data) => {
           setOrder(data)
+          onOrderChangeRef.current?.(data)
           setError('')
         })
         .catch((e: Error) => setError(e.message)),
@@ -52,7 +56,9 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
     setPickingUp(true)
     setError('')
     try {
-      setOrder(await confirmPickup(orderId))
+      const updated = await confirmPickup(orderId)
+      setOrder(updated)
+      onOrderChangeRef.current?.(updated)
     } catch (e) {
       setError((e as Error).message)
       load() // 可能店家剛好先按了「已取餐」，重新抓狀態
@@ -70,6 +76,7 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
     try {
       const result = await sendFeedback(orderId, delta)
       setOrder(result.order)
+      onOrderChangeRef.current?.(result.order)
       setThanks(t('feedbackThanks') + (result.points_awarded ? ` +${result.points_awarded}` : ''))
     } catch (e) {
       setError((e as Error).message)
@@ -84,6 +91,7 @@ export default function OrderStatusPage({ orderId, onBack }: Props) {
     try {
       const result = await skipFeedback(orderId)
       setOrder(result.order)
+      onOrderChangeRef.current?.(result.order)
       setThanks(t('feedbackSkipped'))
     } catch (e) {
       setError((e as Error).message)
