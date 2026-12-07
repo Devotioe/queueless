@@ -156,3 +156,25 @@ section { padding: 0 20px 24px; }
 .cost-input { display: inline-flex; align-items: center; gap: 4px; }
 .cost-input input { font: inherit; width: 110px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 8px; text-align: right; background: white; color: inherit; }
 .saved { color: #17643f; font-weight: 600; }
+
+.charts-row { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr); gap: 12px; align-items: stretch; }
+@media (max-width: 900px) { .charts-row { grid-template-columns: 1fr; } }
+.pie-panel h3 { margin: 0; }
+.pie-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.pie-metrics { display: flex; gap: 4px; }
+.pie-metrics .tab { padding: 4px 10px; font-size: 0.9rem; }
+.pie-note { margin: 0 0 8px; }
+.pie-body { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.pie { width: 220px; height: 220px; flex-shrink: 0; }
+.pie-slice { cursor: pointer; transition: opacity 0.15s; stroke: #fff; stroke-width: 1.5; }
+.pie-slice.is-dim { opacity: 0.4; }
+.pie-slice.is-on { stroke: #1f2328; stroke-width: 2; }
+.pie-center-value { font-size: 13px; font-weight: 800; fill: #1f2328; }
+.pie-center-label { font-size: 9px; fill: #4b5563; }
+.pie-legend { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 180px; }
+.pie-legend li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
+.pie-legend li.is-on { background: #eef3f8; }
+.pie-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+.pie-legend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pie-legend-meta { color: #6b7280; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.85rem; }
+.pie-empty { min-height: 180px; display: flex; align-items: center; justify-content: center; color: #6b7280; font-weight: 600; }

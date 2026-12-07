@@ -7,11 +7,13 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - 🧾 **Online orders and walk-in counter orders share one queue**: each shop gets **one pickup-number sequence per day** (001, 002, …), whether the order came from a student's phone or the counter
 - 🟢🟡🔴 Each shop's traffic light comes **only from that number queue**: unfinished orders × minutes per order (under 10 min green, 10–20 yellow, over 20 red). Students no longer report queue lengths
 - 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**. Toasts slide down in two stages: a yellow **Order accepted — preparing** when the shop starts making it, then a red **Your order is ready!** when it is done (the tab title also changes). Tapping the toast opens the order
+- 📋 **My orders** stays focused on what is still in progress. After pickup, once the student has given early/late feedback or tapped Skip — or 30 minutes have passed — the order moves into a collapsed **Past orders** list
 - ⏱ After pickup, students say whether it felt **earlier, on time, or later than estimated**, then pick **how many minutes** from a dropdown (1–10, 15, 20, 25, 30). They can also tap **Skip** if they do not want to report; skipped answers are ignored by calibration. This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
-- ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone.
-- 📊 **Shop reports** (`#reports`): today / this month / this year (or pick a day, month, year): orders, revenue, cost, profit and margin, a revenue chart (by hour / day / month), a sortable per-item table, and CSV export. Each menu item can have a **unit cost** (`#costs`); items without a cost still count toward revenue but are left out of profit and flagged "No cost set". Only **picked-up** orders count. 🔒 This data stays in the shop's own database and is never sent to Queueless; costs are never exposed by the student API
+- ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone
+- 🌙 The student app has **Light / Dark / System** appearance under ⚙️ (saved in the browser; default follows the device). The store app stays light
+- 📊 **Shop reports** (`#reports`): today / this month / this year (or pick a day, month, year): orders, revenue, cost, profit and margin, a revenue chart (by hour / day / month), a **pie chart of each item's share** (toggle revenue / quantity / profit; tiny slices are grouped as Other), a sortable per-item table, and CSV export in the browser. Each menu item can have a **unit cost** (`#costs`); items without a cost still count toward revenue but are left out of profit (and out of the profit pie) and flagged "No cost set". Only **picked-up** orders count. 🔒 This data stays in the shop's own database and is never sent to Queueless; costs are never exposed by the student API
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
-- 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with name + mobile number (not a student ID)
+- 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with **name + Taiwan mobile number** (not a student ID)
 
 > ⚠️ This is an MVP (minimum viable product) with **no login**: students type their **name and Taiwan mobile number** (09xxxxxxxx) and stores pick themselves from a list. The store board shows the name and a masked number (e.g. 0912-***-678).
 > School Google account login comes later (see TODO below).
@@ -32,14 +34,16 @@ queueless/
 │   │   ├── database.py    SQLite database connection
 │   │   ├── models.py      Tables & API schemas (stores, menus, orders, order feedback, points)
 │   │   ├── services.py    Business logic: pickup numbers, wait estimate, traffic light, ETA, points
+│   │   ├── reports.py     Shop sales reports (day / month / year totals, items, series)
 │   │   └── routers/
 │   │       ├── student.py Student-side API
-│   │       └── store.py   Store-side API (counter orders, board, settings)
-│   ├── seed.py            Sample data (13 real NCCU-area shops, with demo menus/orders)
+│   │       └── store.py   Store-side API (counter, board, costs, reports)
+│   ├── seed.py            Sample data (13 real NCCU-area shops, with demo menus/orders and costs)
 │   └── requirements.txt   Python dependencies
 ├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5173
 └── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5174
-                      (#counter / #board / #calling, e.g. http://localhost:5174/?store=6#calling)
+                      (#counter / #board / #calling / #reports / #costs,
+                      e.g. http://localhost:5174/?store=6#calling)
 ```
 
 ## How the three parts talk to each other
@@ -92,7 +96,7 @@ If your Mac has no `python` command, use `python3 demo.py` instead. The first ru
 | Tool | Used for | Check with |
 | --- | --- | --- |
 | Python 3.10+ | Backend | `python3 --version` |
-| Node.js 20+ (includes npm) | Frontends | `node --version`, `npm --version` |
+| Node.js 18+ (includes npm) | Frontends | `node --version`, `npm --version` |
 
 No Node.js? Download the LTS installer from <https://nodejs.org>, or use Homebrew: `brew install node`.
 
@@ -137,8 +141,9 @@ Open <http://localhost:5174> and pick a store in the top-right corner.
 2. Store app (pick 「大隻佬食堂」 top right) → 「🧾 櫃台點餐」: tap a few items → create order → a big number appears for the walk-in customer (the next number after yours)
 3. 「📋 訂單看板」: online and counter orders are in one queue. Press 「開始製作」 → 「做好了（叫號）」 on the earlier orders; the student's "orders ahead" goes down
 4. Press 「開始製作」 on the student's order → a yellow **Order accepted — preparing** toast slides down. Then press 「做好了（叫號）」 → it is replaced by a red **Your order is ready!** toast (auto-dismisses after about 6 seconds). The order page shows a yellow banner and a 「我已取餐」 button, and the number appears on 「📣 叫號螢幕」. Either the student or the store can press 「我已取餐 / 已取餐」 (whichever is first counts) → +5 points if a mobile number was given. The number then leaves the calling screen.
-5. On the student's order page, tap 晚 2 (or 早 2 / 準 …) → +3 points; the store sees updated accuracy stats
-6. Tap ⚙️ in either app to switch between 繁體中文 and English
+5. On the student's order page, choose 晚 (or 早 / 準時), pick minutes from the dropdown if needed, then 送出 → +3 points; or tap 不回報 to skip. The store sees updated accuracy stats (skipped answers are ignored). After feedback or Skip, the order moves into **Past orders** on the home list
+6. Tap ⚙️ in either app to switch between 繁體中文 and English. In the student app, ⚙️ also has Light / Dark / System appearance
+7. Store app → 「📊 營業報表」: today's / this month's / this year's orders, revenue, cost and profit, a bar chart, a **pie chart of item share**, and CSV export. 「💲 成本設定」 is next to it. All of this stays on the shop's own machine
 
 ### Other useful commands
 

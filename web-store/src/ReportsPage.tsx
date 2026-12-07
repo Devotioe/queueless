@@ -125,9 +125,14 @@ export default function ReportsPage({ store, onGoCosts }: Props) {
             </p>
           )}
 
-          <div className="panel">
-            <h3>{period === 'day' ? t('chartTitleDay') : period === 'month' ? t('chartTitleMonth') : t('chartTitleYear')}</h3>
-            <BarChart period={period} series={current.series} />
+          <div className="charts-row">
+            <div className="panel">
+              <h3>{period === 'day' ? t('chartTitleDay') : period === 'month' ? t('chartTitleMonth') : t('chartTitleYear')}</h3>
+              <BarChart period={period} series={current.series} />
+            </div>
+            <div className="panel">
+              <PieChart items={current.items} />
+            </div>
           </div>
 
           <ItemsTable items={current.items} />
@@ -219,6 +224,167 @@ function BarChart({ period, series }: { period: ReportPeriod; series: ReportPoin
         {hasProfit && <span><i className="sw sw-profit" /> {t('legendProfit')}</span>}
       </div>
       {!hasData && <div className="chart-empty">{t('chartEmpty')}</div>}
+    </div>
+  )
+}
+
+// ---------- 各品項佔比圓餅圖（純 SVG，沒有外部套件）----------
+export type PieMetric = 'revenue' | 'quantity' | 'profit'
+
+const PIE_COLORS = ['#1d5fb4', '#1e8a5a', '#c0392b', '#8e44ad', '#d35400', '#16a085', '#2c3e50', '#b8860b']
+const OTHER_COLOR = '#7f8c8d'
+const PIE_TOP_N = 8
+const PIE_MIN_SHARE = 0.03 // 小於約 3% 的片併進「其他」
+
+export interface PieSlice {
+  key: string
+  name: string
+  value: number
+  color: string
+}
+
+export function buildPieSlices(items: ReportItem[], metric: PieMetric, otherLabel: string): PieSlice[] {
+  const raw = items
+    .map((it) => {
+      if (metric === 'revenue') return { key: String(it.menu_item_id), name: it.name, value: it.revenue }
+      if (metric === 'quantity') return { key: String(it.menu_item_id), name: it.name, value: it.quantity }
+      // 盈餘：只算有設定成本、且盈餘 > 0 的品項（圓餅不能畫負的）
+      return { key: String(it.menu_item_id), name: it.name, value: it.profit !== null && it.profit > 0 ? it.profit : 0 }
+    })
+    .filter((s) => s.value > 0)
+    .sort((a, b) => b.value - a.value)
+  const total = raw.reduce((n, s) => n + s.value, 0)
+  if (total <= 0) return []
+
+  const kept: PieSlice[] = []
+  let other = 0
+  raw.forEach((s, i) => {
+    if (i < PIE_TOP_N && s.value / total >= PIE_MIN_SHARE) {
+      kept.push({ ...s, color: PIE_COLORS[kept.length % PIE_COLORS.length] })
+    } else {
+      other += s.value
+    }
+  })
+  if (other > 0) kept.push({ key: 'other', name: otherLabel, value: other, color: OTHER_COLOR })
+  return kept
+}
+
+function polar(cx: number, cy: number, r: number, deg: number): [number, number] {
+  const a = ((deg - 90) * Math.PI) / 180
+  return [cx + r * Math.cos(a), cy + r * Math.sin(a)]
+}
+
+// 環形切片；100% 時改畫兩個半圓，避免 SVG 弧度起訖相同畫不出來
+function donutSlice(cx: number, cy: number, r0: number, r1: number, start: number, end: number): string {
+  const sweep = end - start
+  if (sweep <= 0) return ''
+  if (sweep >= 359.99) {
+    const mid = start + 180
+    return `${donutSlice(cx, cy, r0, r1, start, mid)} ${donutSlice(cx, cy, r0, r1, mid, start + 360)}`
+  }
+  const large = sweep > 180 ? 1 : 0
+  const [x0, y0] = polar(cx, cy, r1, start)
+  const [x1, y1] = polar(cx, cy, r1, end)
+  const [x2, y2] = polar(cx, cy, r0, end)
+  const [x3, y3] = polar(cx, cy, r0, start)
+  return `M ${x0} ${y0} A ${r1} ${r1} 0 ${large} 1 ${x1} ${y1} L ${x2} ${y2} A ${r0} ${r0} 0 ${large} 0 ${x3} ${y3} Z`
+}
+
+function formatPieValue(metric: PieMetric, n: number): string {
+  return metric === 'quantity' ? n.toLocaleString() : money(n)
+}
+
+function PieChart({ items }: { items: ReportItem[] }) {
+  const { t } = useI18n()
+  const [metric, setMetric] = useState<PieMetric>('revenue')
+  const [hovered, setHovered] = useState<string | null>(null)
+  const [pinned, setPinned] = useState<string | null>(null)
+
+  const slices = useMemo(() => buildPieSlices(items, metric, t('pieOther')), [items, metric, t])
+  const total = slices.reduce((n, s) => n + s.value, 0)
+  const activeKey = pinned ?? hovered
+
+  let angle = 0
+  const arcs = slices.map((s) => {
+    const start = angle
+    const sweep = (s.value / total) * 360
+    angle += sweep
+    return { ...s, start, end: angle, pct: (100 * s.value) / total }
+  })
+  // 最後一片接到 360，避免小數誤差留下縫
+  if (arcs.length) arcs[arcs.length - 1].end = 360
+  const active = arcs.find((s) => s.key === activeKey) ?? null
+
+  const cx = 100
+  const cy = 100
+  const r1 = 92
+  const r0 = 56
+
+  return (
+    <div className="pie-panel">
+      <div className="pie-head">
+        <h3>{t('pieTitle')}</h3>
+        <div className="pie-metrics" role="group" aria-label={t('pieTitle')}>
+          {(['revenue', 'quantity', 'profit'] as PieMetric[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={metric === m ? 'tab active' : 'tab'}
+              onClick={() => {
+                setMetric(m)
+                setPinned(null)
+                setHovered(null)
+              }}
+            >
+              {m === 'revenue' ? t('pieMetricRevenue') : m === 'quantity' ? t('pieMetricQty') : t('pieMetricProfit')}
+            </button>
+          ))}
+        </div>
+      </div>
+      {metric === 'profit' && <p className="muted pie-note">{t('pieProfitNote')}</p>}
+      {slices.length === 0 ? (
+        <div className="pie-empty">{t('pieEmpty')}</div>
+      ) : (
+        <div className="pie-body" onMouseLeave={() => setHovered(null)}>
+          <svg viewBox="0 0 200 200" className="pie" role="img" aria-label={t('pieTitle')}>
+            {arcs.map((s) => (
+              <path
+                key={s.key}
+                d={donutSlice(cx, cy, r0, r1, s.start, s.end)}
+                fill={s.color}
+                className={`pie-slice ${activeKey && activeKey !== s.key ? 'is-dim' : ''} ${activeKey === s.key ? 'is-on' : ''}`}
+                onMouseEnter={() => setHovered(s.key)}
+                onClick={() => setPinned((cur) => (cur === s.key ? null : s.key))}
+              >
+                <title>{`${s.name} — ${s.pct.toFixed(1)}% — ${formatPieValue(metric, s.value)}`}</title>
+              </path>
+            ))}
+            <text className="pie-center-value" x={cx} y={active ? cy - 4 : cy + 2} textAnchor="middle">
+              {active ? `${active.pct.toFixed(1)}%` : formatPieValue(metric, total)}
+            </text>
+            <text className="pie-center-label" x={cx} y={active ? cy + 14 : cy + 16} textAnchor="middle">
+              {active ? (active.name.length > 8 ? active.name.slice(0, 7) + '…' : active.name) : metric === 'revenue' ? t('pieMetricRevenue') : metric === 'quantity' ? t('pieMetricQty') : t('pieMetricProfit')}
+            </text>
+          </svg>
+          <ul className="pie-legend">
+            {arcs.map((s) => (
+              <li
+                key={s.key}
+                className={activeKey === s.key ? 'is-on' : ''}
+                title={`${s.name} — ${s.pct.toFixed(1)}% — ${formatPieValue(metric, s.value)}`}
+                onMouseEnter={() => setHovered(s.key)}
+                onClick={() => setPinned((cur) => (cur === s.key ? null : s.key))}
+              >
+                <i className="pie-swatch" style={{ background: s.color }} />
+                <span className="pie-legend-name">{s.name}</span>
+                <span className="pie-legend-meta">
+                  {s.pct.toFixed(1)}% · {formatPieValue(metric, s.value)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
