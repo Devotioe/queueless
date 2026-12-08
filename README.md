@@ -39,7 +39,7 @@ queueless/
 │   │   └── routers/
 │   │       ├── student.py Student-side API
 │   │       └── store.py   Store-side API (counter, board, item settings, reports)
-│   ├── seed.py            Sample data (13 real NCCU-area shops, with demo menus/orders, costs and item prep times)
+│   ├── seed.py            Sample data (19 real NCCU-area shops, with demo menus/orders, costs and item prep times)
 │   └── requirements.txt   Python dependencies
 ├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5173
 └── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5174

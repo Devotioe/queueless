@@ -39,7 +39,7 @@ queueless/
 │   │   └── routers/
 │   │       ├── student.py 學生端 API
 │   │       └── store.py   店家端 API（櫃台、看板、品項設定、報表）
-│   ├── seed.py            放範例資料（13 家政大周邊真實店名，含示範菜單、訂單、成本與品項製餐時間）
+│   ├── seed.py            放範例資料（19 家政大周邊真實店名，含示範菜單、訂單、成本與品項製餐時間）
 │   └── requirements.txt   Python 套件清單
 ├── web-student/      學生端網頁：React + TypeScript + Vite（手機優先）  → port 5173
 └── web-store/        店家端網頁：React + TypeScript + Vite（平板/電腦） → port 5174
