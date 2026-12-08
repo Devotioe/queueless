@@ -120,9 +120,7 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
           {store.is_open && (
             <div className="muted small">
               {t(`crowd.${store.crowd_level}`)}・
-              {store.active_order_count > 0
-                ? t('queueLine', { n: store.active_order_count, m: store.prep_minutes })
-                : t('queueEmpty')}
+              {store.active_order_count > 0 ? t('queueLine', { n: store.active_order_count }) : t('queueEmpty')}
             </div>
           )}
         </button>

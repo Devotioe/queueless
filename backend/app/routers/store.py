@@ -28,7 +28,6 @@ from app.models import (
     Store,
     StoreAdmin,
     StoreOpenUpdate,
-    StorePrepUpdate,
     StoreReport,
 )
 from app.phone import normalize_name, normalize_phone
@@ -56,7 +55,7 @@ def get_store_or_404(store_id: int, session: Session) -> Store:
 
 @router.get("", response_model=StoreAdmin)
 def get_store_admin(store_id: int, session: Session = Depends(get_session)):
-    """店家後台用的店家資訊：等待時間、佇列、每單分鐘，加上「預估準不準」回饋統計。"""
+    """店家後台用的店家資訊：系統預估等待、過去實際平均、佇列，加上「預估準不準」回饋統計。"""
     return store_to_admin(session, get_store_or_404(store_id, session))
 
 
@@ -65,17 +64,6 @@ def set_store_open(store_id: int, data: StoreOpenUpdate, session: Session = Depe
     """店家開始 / 暫停接單（線上和櫃台都會停）。"""
     store = get_store_or_404(store_id, session)
     store.is_open = data.is_open
-    session.add(store)
-    session.commit()
-    session.refresh(store)
-    return store_to_admin(session, store)
-
-
-@router.patch("/prep", response_model=StoreAdmin)
-def set_store_prep(store_id: int, data: StorePrepUpdate, session: Session = Depends(get_session)):
-    """店家調整「每單大約幾分鐘」。"""
-    store = get_store_or_404(store_id, session)
-    store.avg_prep_minutes = data.avg_prep_minutes
     session.add(store)
     session.commit()
     session.refresh(store)

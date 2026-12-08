@@ -31,19 +31,13 @@ GREEN_MAX_MINUTES = 10
 YELLOW_MAX_MINUTES = 20
 
 # ---------------------------------------------------------------------------
-# 每單製作分鐘
+# 品項製餐時間（估等待時間用）
+#   一張訂單的製餐分鐘 = Σ（品項的製餐時間 × 份數）
+#   系統預估：品項的製餐時間 = 店家設定的「預設製餐時間」→ 沒設就用近 30 天實際平均 → 都沒有就用 FALLBACK_ITEM_PREP_MINUTES
+#   過去實際平均：品項的製餐時間 = 近 30 天實際平均 → 沒有就用預設製餐時間 → 都沒有就用 FALLBACK_ITEM_PREP_MINUTES
+#   （店家層級的「每單分鐘」設定已移除；資料庫的 store.avg_prep_minutes 欄位保留但不再使用）
 # ---------------------------------------------------------------------------
-# 新店家沒有特別設定時，每張訂單大約幾分鐘（每家店可以在店家端自己改）
-DEFAULT_PREP_MINUTES = 3
-# 是否用「最近做好的訂單實際花了幾分鐘」來微調（開始製作 → 做好了 的時間）
-PREP_LEARNING_ENABLED = os.getenv("QUEUELESS_PREP_LEARNING", "1") != "0"
-# 至少要有幾筆、最多看最近幾筆、只看最近幾分鐘內做好的訂單
-PREP_LEARNING_MIN_SAMPLES = 3
-PREP_LEARNING_MAX_SAMPLES = 10
-PREP_LEARNING_WINDOW_MINUTES = _env_int("QUEUELESS_PREP_LEARNING_WINDOW_MINUTES", 180)
-# 實際時間只能把店家設定值調到 0.5 倍 ~ 2 倍之間（避免店家連按兩下「做好了」把估計弄成 0 分）
-PREP_LEARNING_MIN_FACTOR = 0.5
-PREP_LEARNING_MAX_FACTOR = 2.0
+FALLBACK_ITEM_PREP_MINUTES = 5
 
 # ---------------------------------------------------------------------------
 # 取餐後回饋（比預估早 / 晚幾分鐘）→ 只用來校正「個別訂單的預計完成時間」，不影響紅綠燈

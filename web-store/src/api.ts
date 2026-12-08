@@ -29,9 +29,7 @@ export interface Store {
   estimated_wait_minutes: number
   crowd_level: CrowdLevel
   active_order_count: number
-  prep_minutes: number
-  prep_minutes_setting: number
-  prep_source: 'setting' | 'recent'
+  actual_avg_wait_minutes: number // 過去實際平均：同樣加總，但用品項近 30 天實際平均
 }
 
 export interface StoreAdmin extends Store {
@@ -49,7 +47,7 @@ export interface MenuItem {
 // 店家端菜單：多了單位成本（學生端 API 不會回傳成本）
 export interface MenuItemAdmin extends MenuItem {
   unit_cost: number | null
-  default_prep_minutes: number | null // 品項預設製餐時間（分鐘）；null = 未設定 → 預估用店家的每單分鐘
+  default_prep_minutes: number | null // 品項預設製餐時間（分鐘 / 份）；null = 未設定 → 預估改用近 30 天平均，再沒有就用 5 分
   avg_prep_minutes_30d: number | null // 近 30 天實際平均出餐時間（接單開始製作 → 做好了）；null = 沒有資料
   prep_sample_count: number // 平均用了幾張訂單
 }
@@ -127,6 +125,7 @@ export interface CallingBoard {
   preparing_numbers: number[]
   ready_numbers: number[]
   estimated_wait_minutes: number
+  actual_avg_wait_minutes: number
   crowd_level: CrowdLevel
 }
 
@@ -190,8 +189,6 @@ export const updateOrderStatus = (storeId: number, orderId: number, status: Orde
   request<Order>(`/store/${storeId}/orders/${orderId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })
 export const setStoreOpen = (storeId: number, isOpen: boolean) =>
   request<StoreAdmin>(`/store/${storeId}/open`, { method: 'PATCH', body: JSON.stringify({ is_open: isOpen }) })
-export const setStorePrep = (storeId: number, minutes: number) =>
-  request<StoreAdmin>(`/store/${storeId}/prep`, { method: 'PATCH', body: JSON.stringify({ avg_prep_minutes: minutes }) })
 
 // ---- 品項成本與報表：全部只呼叫「自己的」後端（API_BASE_URL），沒有任何第三方 / 外部服務 ----
 export const getMenuAdmin = (storeId: number) => request<MenuItemAdmin[]>(`/store/${storeId}/menu`)

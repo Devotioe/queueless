@@ -161,7 +161,7 @@ export default function CostsPage({ store }: Props) {
                         type="text"
                         inputMode="numeric"
                         value={prepDraft}
-                        placeholder={t('prepUnset', { m: store.prep_minutes_setting })}
+                        placeholder={t('prepUnset')}
                         aria-label={`${item.name} ${t('colDefaultPrep')}`}
                         onChange={(e) => setPrepDrafts((d) => ({ ...d, [item.id]: e.target.value }))}
                         onKeyDown={(e) => e.key === 'Enter' && save(item)}

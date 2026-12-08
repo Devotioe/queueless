@@ -10,7 +10,7 @@ seed.py —— 放一些範例資料（店家、菜單、訂單、取餐後回�
 菜單品項盡量依公開菜單或官方資料；部分價格找不到現場最新價，會在註解標「示範價」。
 訂單、回饋、等待人數都是 demo 虛構資料，不是真實排隊狀況。
 
-【新設計】等待時間 = 還沒做好的訂單數（線上 + 櫃台）× 每單分鐘，所以範例資料直接放訂單：
+【新設計】系統預估等待 = 還沒做好的每一張單（線上 + 櫃台）的品項製餐時間 × 份數加總，所以範例資料直接放訂單：
   🟢 綠：學姊廚房（0 張，不用等）、牽牽手早午餐、得正#台北政大計劃、大隻佬食堂、
         八哥重慶酸辣粉 政大店、給力盒子-政大店、雞肉本家 政大店
   🟡 黃：允浩自助餐、八方雲集 政大店、政大原汁牛肉麵
@@ -63,8 +63,8 @@ SAMPLE_STORES = [
     },
     {
         "name": "學姊廚房", "category": "簡餐", "tags": "簡餐,融合料理",
-        "building": "藝文中心 4 樓", "latitude": 24.98178, "longitude": 121.57231,
-        "description": "藝文中心 4 樓（Vixay & Partners’ Fusion Kitchen）", "avg_prep_minutes": 3,
+        "building": "藝文中心 水岸電梯旁", "latitude": 24.98178, "longitude": 121.57231,
+        "description": "藝文中心水岸電梯旁（Vixay & Partners’ Fusion Kitchen）", "avg_prep_minutes": 3,
         # 校訊曾介紹打拋豬、風味雞塊等套餐；價格為示範
         "menu": [("打拋豬飯", 140), ("風味雞塊餐", 130), ("蔬食簡餐", 120)],
         "queue": (1, 0, 0, 0, []),  # 0 張 → 不用等 🟢
@@ -217,10 +217,7 @@ def build_orders(store: Store, queue: tuple, now, number_offset: int = 0) -> tup
         if status in (OrderStatus.ready, OrderStatus.picked_up):
             # 實際製作時間 ≈ 每單分鐘（稍微上下浮動），提供「最近實際製作時間」的資料。
             # 大隻佬食堂的歷史訂單依品項有不同的製餐時間，今天的訂單也照同樣的品項時間，平均才一致
-            if store.name == HISTORY_STORE_NAME:
-                actual = max(1.0, actual_prep(store, item.name) + (0, 0.5, -0.5, 0)[idx % 4])
-            else:
-                actual = max(1, prep + (0, 1, -1, 0)[idx % 4])
+            actual = max(1.0, actual_prep(store, item.name) * qty + (0, 0.5, -0.5, 0)[idx % 4])
             order.ready_at = order.started_at + timedelta(minutes=actual)
         if status == OrderStatus.picked_up:
             order.picked_up_at = order.ready_at + timedelta(minutes=1)
@@ -266,9 +263,9 @@ def _history_order(store: Store, rng: random.Random, d: date, hour: int, number:
         order.items.append(OrderItem(menu_item_id=menu[i].id, name=menu[i].name, unit_price=menu[i].price, quantity=qty))
     order.total_price = sum(it.unit_price * it.quantity for it in order.items)
     # 時間點：下單 →（約 1 分）接單開始製作 →（這一單的製餐時間）做好 →（客人來拿，0~4 分）取餐
-    # 製餐時間依品項：取訂單裡「最慢的品項」的示範製餐時間，再乘上隨機浮動（見 ITEM_PREP）
-    base = max(actual_prep(store, it.name) for it in order.items)
-    prep = max(1.0, base * rng.uniform(0.75, 1.25))
+    # 製餐時間 = 訂單裡每個品項的示範每份時間 × 份數，加總後再乘上隨機浮動（見 ITEM_PREP）
+    base = sum(actual_prep(store, it.name) * it.quantity for it in order.items)
+    prep = max(1.0, base * rng.uniform(0.8, 1.2))
     order.started_at = created + timedelta(minutes=rng.uniform(0.5, 1.5))
     order.ready_at = order.started_at + timedelta(minutes=prep)
     order.picked_up_at = order.ready_at + timedelta(minutes=rng.uniform(0.5, 4))
@@ -309,18 +306,17 @@ def build_history(store: Store, now) -> tuple[list[Order], int]:
     return orders, len(earlier_hours)
 
 
-# 品項製餐時間（示範）：(店家, 品項) → (預設製餐時間（分鐘）, 歷史訂單的實際平均製餐時間（分鐘）)
-# 預設值等於店家的「每單分鐘」，所以一開始的等待時間和紅綠燈跟以前一樣；
-# 實際平均故意和預設有點差距，店家可以在「品項設定」按「套用平均」改用實際值。
-# 製餐時間 = 接單開始製作 → 做好了。沒列到的品項：預設 = 店家每單分鐘。
+# 品項製餐時間（示範，每一份幾分鐘）：(店家, 品項) → (預設製餐時間, 歷史訂單的實際每份製餐時間)
+# 等待時間 = 還沒做好的每一張單 Σ（品項製餐時間 × 份數），所以預設值挑得讓各店紅綠燈仍有綠 / 黃 / 紅。
+# 大隻佬食堂的預設故意比實際平均略低，店家可以在「品項設定」按「套用平均」改用實際值。
+# 製餐時間 = 接單開始製作 → 做好了。沒列到的品項：預設 = 舊的店家每單分鐘（只拿來產生範例資料）。
 ITEM_PREP: dict[tuple[str, str], tuple[int, float]] = {
-    # 大隻佬食堂（每單 2 分）
-    ("大隻佬食堂", "牛肉麵"): (2, 4.0),
-    ("大隻佬食堂", "半筋半肉牛肉麵"): (2, 4.5),
-    ("大隻佬食堂", "蔥燒雞腿乾麵"): (2, 3.5),
-    ("大隻佬食堂", "紅燒牛肉飯"): (2, 3.0),
-    ("大隻佬食堂", "紅油抄手"): (2, 2.5),
-    # 其他店家：預設沿用店家每單分鐘
+    # 大隻佬食堂
+    ("大隻佬食堂", "牛肉麵"): (2, 3.0),
+    ("大隻佬食堂", "半筋半肉牛肉麵"): (3, 3.5),
+    ("大隻佬食堂", "蔥燒雞腿乾麵"): (2, 2.5),
+    ("大隻佬食堂", "紅燒牛肉飯"): (2, 2.5),
+    ("大隻佬食堂", "紅油抄手"): (1, 1.5),
 }
 
 

@@ -141,6 +141,7 @@ def get_calling_board(store_id: int, session: Session = Depends(get_session)):
         preparing_numbers=[o.pickup_number for o in active_orders(session, store.id)],
         ready_numbers=ready_numbers(session, store.id),
         estimated_wait_minutes=info.estimated_wait_minutes,
+        actual_avg_wait_minutes=info.actual_avg_wait_minutes,
         crowd_level=info.crowd_level,
     )
 

@@ -28,7 +28,6 @@ from enum import Enum
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
-from app import config
 
 
 def utc_now() -> datetime:
@@ -90,8 +89,8 @@ class Store(SQLModel, table=True):
     longitude: float | None = None
     description: str = ""
     is_open: bool = True  # 店家可以暫停接單（線上和櫃台都不能下單）
-    # 每張訂單大約要做幾分鐘（店家可以在後台調整）
-    avg_prep_minutes: int = config.DEFAULT_PREP_MINUTES
+    # 舊的店家「每單分鐘」設定：已不再使用（等待時間改用品項製餐時間），保留欄位避免改舊資料庫
+    avg_prep_minutes: int = 3
 
     # Relationship 不是真的欄位，是讓我們可以寫 store.menu_items 直接拿到這家店的菜單
     menu_items: list["MenuItem"] = Relationship(back_populates="store")
@@ -196,13 +195,12 @@ class StoreRead(SQLModel):
     longitude: float | None
     description: str
     is_open: bool
-    # 預估等待 = active_order_count × prep_minutes（四捨五入）
+    # 系統預估等待 = 還沒做好的每一張單 Σ（品項預設製餐時間 × 份數），製作中的扣掉已做時間
     estimated_wait_minutes: int
+    # 過去實際平均 = 同樣的加總，但用品項近 30 天實際平均出餐時間
+    actual_avg_wait_minutes: int
     crowd_level: CrowdLevel
     active_order_count: int  # 還沒做好的訂單（已下單 + 製作中），線上 + 櫃台
-    prep_minutes: float  # 實際用來估計的每單分鐘
-    prep_minutes_setting: int  # 店家設定的每單分鐘
-    prep_source: str  # "setting"（店家設定）或 "recent"（最近實際製作時間）
 
 
 class FeedbackStats(SQLModel):
@@ -238,7 +236,8 @@ class CallingBoard(SQLModel):
     is_open: bool
     preparing_numbers: list[int]
     ready_numbers: list[int]
-    estimated_wait_minutes: int
+    estimated_wait_minutes: int  # 系統預估
+    actual_avg_wait_minutes: int  # 過去實際平均
     crowd_level: CrowdLevel
 
 
@@ -377,7 +376,8 @@ class OrderRead(SQLModel):
     ready_at: datetime | None
     picked_up_at: datetime | None
     orders_ahead: int  # 前面還有幾張還沒做好的訂單（線上 + 櫃台）
-    estimated_wait_minutes: int  # 大約再幾分鐘做好
+    estimated_wait_minutes: int  # 系統預估：大約再幾分鐘做好
+    actual_avg_wait_minutes: int  # 過去實際平均：同樣算法但用品項近 30 天實際平均
     estimated_ready_at: datetime | None  # 預計幾點做好（已做好就是 None）
     initial_wait_minutes: int  # 下單當下的預估分鐘
     initial_estimated_ready_at: datetime | None
@@ -408,9 +408,3 @@ class OrderStatusUpdate(SQLModel):
 
 class StoreOpenUpdate(SQLModel):
     is_open: bool
-
-
-class StorePrepUpdate(SQLModel):
-    """店家調整「每單大約幾分鐘」。"""
-
-    avg_prep_minutes: int = Field(ge=1, le=60)

@@ -5,12 +5,13 @@ services.py —— 放「商業邏輯」：取餐號碼、等待時間、紅綠�
 
 【預估等待時間怎麼算？（像麥當勞，系統知道整個佇列）】
   1. 還沒做好的訂單 = 這家店「已下單 + 製作中」的訂單（線上預購 + 現場櫃台，同一組號碼）
-  2. 每張單的製作分鐘 = 訂單裡品項的「預設製餐時間」（多個品項取最久的）；
-     品項沒設 → 店家設定值；如果最近有足夠多「開始製作 → 做好了」的實際紀錄，
-     店家設定值會和「實際時間中位數（限制在設定值的 0.5 ~ 2 倍）」取平均
-  3. 店家的預估等待 = 還沒做好的每一張單的製作分鐘「加總」 → 依 config.py 的門檻換成綠 / 黃 / 紅
-     （品項都沒設預設製餐時間時 = 訂單數 × 每單分鐘，和以前一樣）
-     ⚠️ 紅綠燈「只」看號碼佇列，不使用任何學生回報 / 回饋。
+  2. 每張單的製餐分鐘 = Σ（品項的製餐時間 × 份數）
+     系統預估：品項的製餐時間 = 店家在「品項設定」設的預設製餐時間 → 沒設就用該品項近 30 天實際平均 → 都沒有就用 5 分
+     過去實際平均：品項的製餐時間 = 該品項近 30 天實際平均 → 沒有就用預設製餐時間 → 都沒有就用 5 分
+     製作中的訂單會扣掉已經做了多久（最少留 1 分鐘）
+  3. 系統預估等待 = 還沒做好的每一張單的製餐分鐘「加總」 → 依 config.py 的門檻換成綠 / 黃 / 紅
+     ⚠️ 紅綠燈「只」看號碼佇列和品項製餐時間，不使用任何學生回報 / 回饋。
+     （店家層級的「每單分鐘」設定和「最近實際時間微調」已移除。）
 
 【個別訂單】前面還有幾張單、大約再幾分鐘、預計幾點做好。
   學生取餐後回饋「比預估早 / 晚幾分鐘」，累積夠多筆之後，會用中位數校正「個別訂單的預計完成時間」
@@ -98,60 +99,50 @@ def ready_numbers(session: Session, store_id: int) -> list[int]:
     return list(session.exec(statement).all())
 
 
-def effective_prep_minutes(session: Session, store: Store) -> tuple[float, str]:
-    """
-    每單大約幾分鐘：預設用店家設定值；最近有夠多實際紀錄就用實際時間（開始製作 → 做好了）的中位數。
-    回傳 (分鐘, 來源)，來源是 "setting" 或 "recent"。
-    """
-    setting = float(store.avg_prep_minutes)
-    if not config.PREP_LEARNING_ENABLED:
-        return setting, "setting"
-    since = utc_now() - timedelta(minutes=config.PREP_LEARNING_WINDOW_MINUTES)
-    statement = (
-        select(Order)
-        .where(Order.store_id == store.id)
-        .where(Order.started_at.is_not(None))
-        .where(Order.ready_at.is_not(None))
-        .where(Order.ready_at >= since)
-        .order_by(Order.ready_at.desc())
-        .limit(config.PREP_LEARNING_MAX_SAMPLES)
-    )
-    durations = [
-        (as_utc(o.ready_at) - as_utc(o.started_at)).total_seconds() / 60 for o in session.exec(statement).all()
-    ]
-    if len(durations) < config.PREP_LEARNING_MIN_SAMPLES:
-        return setting, "setting"
-    low, high = setting * config.PREP_LEARNING_MIN_FACTOR, setting * config.PREP_LEARNING_MAX_FACTOR
-    actual = min(high, max(low, median(durations)))
-    # 店家設定值和實際時間各佔一半：店家改設定會立刻有感，實際資料也能慢慢修正
-    return round((setting + actual) / 2, 1), "recent"
-
-
 # ---------------------------------------------------------------------------
-# 品項預設製餐時間 → 每一張訂單的製作分鐘
+# 品項製餐時間 → 每一張訂單的製餐分鐘
 # ---------------------------------------------------------------------------
 
 
-def item_prep_map(session: Session, store_id: int) -> dict[int, int | None]:
-    """這家店每個品項的預設製餐時間（None = 未設定）。"""
-    rows = session.exec(
-        select(MenuItem.id, MenuItem.default_prep_minutes).where(MenuItem.store_id == store_id)
-    ).all()
-    return {item_id: prep for item_id, prep in rows}
+class PrepBasis:
+    """這家店每個品項的兩種製餐時間（分鐘 / 份）：系統預估用、過去實際平均用。"""
+
+    def __init__(self, session: Session, store_id: int):
+        defaults = {
+            item_id: default
+            for item_id, default in session.exec(
+                select(MenuItem.id, MenuItem.default_prep_minutes).where(MenuItem.store_id == store_id)
+            ).all()
+        }
+        averages = {item_id: avg for item_id, (avg, _) in item_prep_averages_30d(session, store_id).items()}
+        fallback = float(config.FALLBACK_ITEM_PREP_MINUTES)
+        self.system: dict[int, float] = {}
+        self.actual: dict[int, float] = {}
+        for item_id, default in defaults.items():
+            avg = averages.get(item_id)
+            d = float(default) if default is not None else None
+            self.system[item_id] = d if d is not None else (avg if avg is not None else fallback)
+            self.actual[item_id] = avg if avg is not None else (d if d is not None else fallback)
+        self.fallback = fallback
 
 
-def order_prep_minutes(order: Order, item_prep: dict[int, int | None], store_prep: float) -> float:
+def order_prep_minutes(order: Order, basis: dict[int, float], fallback: float) -> float:
+    """一張訂單的製餐分鐘 = Σ（品項的製餐時間 × 份數）。沒有明細的訂單用 fallback。"""
+    if not order.items:
+        return fallback
+    return sum(basis.get(line.menu_item_id, fallback) * line.quantity for line in order.items)
+
+
+def remaining_prep_minutes(order: Order, basis: dict[int, float], fallback: float) -> float:
     """
-    一張訂單要做幾分鐘：
-      - 訂單裡的品項有設「預設製餐時間」→ 用品項的值；沒設的品項 → 用店家的每單分鐘（store_prep）
-      - 一張單有多個品項時，廚房會同時做，所以取「最久的那個品項」（份數不另外加倍）
-      - 全部品項都沒設 → 就是店家的每單分鐘（和以前完全一樣）
+    這張還沒做好的訂單「還要做幾分鐘」：
+      已下單 → 整張單的製餐分鐘；製作中 → 扣掉開始製作後已經過的時間（最少留 1 分鐘）。
     """
-    bases = []
-    for line in order.items:
-        item_default = item_prep.get(line.menu_item_id)
-        bases.append(float(item_default) if item_default is not None else store_prep)
-    return max(bases) if bases else store_prep
+    minutes = order_prep_minutes(order, basis, fallback)
+    if order.status == OrderStatus.preparing and order.started_at:
+        elapsed = (utc_now() - as_utc(order.started_at)).total_seconds() / 60
+        minutes = max(1.0, minutes - elapsed)
+    return minutes
 
 
 PREP_AVERAGE_DAYS = 30
@@ -164,8 +155,9 @@ def item_prep_averages_30d(session: Session, store_id: int) -> dict[int, tuple[f
     【時間區間】從「店家接單、開始製作」（started_at）到「做好了」（ready_at）。
       不算到「已取餐」：學生晚來拿會把數字拉長，那不是製餐時間。
       很舊的資料若沒有 started_at，改用下單時間 created_at。
-    【多品項訂單】把整張訂單的時間算給訂單裡的「每一個」品項各一次（同一品項點 2 份也只算一次）。
-      所以配著慢品項一起點的快品項，平均會稍微被拉長。
+    【每一份】一張訂單的製餐分鐘 = Σ（品項 × 份數），所以平均要是「每一份」的時間：
+      把整張單的時間依份數比例分給每個品項，再除以該品項份數。
+      例：牛肉麵 1 份 + 紅油抄手 1 份共 6 分 → 各算 3 分；牛肉麵 2 份共 6 分 → 每份 3 分。
     【只算】有做好時間、且做好時間在最近 30 天內的訂單；超過 3 小時的異常值略過。
     """
     since = utc_now() - timedelta(days=PREP_AVERAGE_DAYS)
@@ -181,26 +173,33 @@ def item_prep_averages_30d(session: Session, store_id: int) -> dict[int, tuple[f
         minutes = (as_utc(order.ready_at) - start).total_seconds() / 60
         if minutes <= 0 or minutes > 180:
             continue
+        total_qty = sum(line.quantity for line in order.items)
+        if total_qty <= 0:
+            continue
+        per_serving = minutes / total_qty
         for item_id in {line.menu_item_id for line in order.items}:
-            samples.setdefault(item_id, []).append(minutes)
+            samples.setdefault(item_id, []).append(per_serving)
     result: dict[int, tuple[float | None, int]] = {}
     for item_id, values in samples.items():
         result[item_id] = (round(sum(values) / len(values), 1), len(values))
     return result
 
 
+def queue_wait_minutes(orders: list[Order], basis: dict[int, float], fallback: float) -> float:
+    """一串還沒做好的訂單還要做幾分鐘 = 每張單「剩下的製餐分鐘」加總。"""
+    return sum(remaining_prep_minutes(o, basis, fallback) for o in orders)
+
+
 def store_to_read(session: Session, store: Store) -> StoreRead:
-    """把資料庫裡的 Store 轉成 StoreRead：預估等待 = 還沒做好的每一張訂單的製作分鐘加總。"""
+    """
+    把資料庫裡的 Store 轉成 StoreRead。
+    系統預估（estimated_wait_minutes）= 還沒做好的每一張單「剩下的製餐分鐘」加總，用品項的預設製餐時間。
+    過去實際平均（actual_avg_wait_minutes）= 同樣的加總，但用品項近 30 天的實際平均。
+    """
     orders = active_orders(session, store.id)
-    active = len(orders)
-    prep, prep_source = effective_prep_minutes(session, store)
-    item_prep = item_prep_map(session, store.id)
-    per_order = [order_prep_minutes(o, item_prep, prep) for o in orders]
-    wait = round(sum(per_order))
-    if active and any(v is not None for v in item_prep.values()):
-        # 顯示用的「每單約幾分」= 佇列裡每張單的平均，讓「張數 × 每單分鐘 ≈ 等待」仍然成立
-        prep = round(sum(per_order) / active, 1)
-        prep_source = "items"
+    basis = PrepBasis(session, store.id)
+    system = round(queue_wait_minutes(orders, basis.system, basis.fallback))
+    actual = round(queue_wait_minutes(orders, basis.actual, basis.fallback))
     return StoreRead(
         id=store.id,
         name=store.name,
@@ -211,12 +210,10 @@ def store_to_read(session: Session, store: Store) -> StoreRead:
         longitude=store.longitude,
         description=store.description,
         is_open=store.is_open,
-        estimated_wait_minutes=wait,
-        crowd_level=crowd_level(wait),
-        active_order_count=active,
-        prep_minutes=prep,
-        prep_minutes_setting=store.avg_prep_minutes,
-        prep_source=prep_source,
+        estimated_wait_minutes=system,
+        actual_avg_wait_minutes=actual,
+        crowd_level=crowd_level(system),
+        active_order_count=len(orders),
     )
 
 
@@ -280,29 +277,29 @@ def store_to_admin(session: Session, store: Store) -> StoreAdmin:
 # ---------------------------------------------------------------------------
 
 
-def estimate_for_order(session: Session, order: Order, store: Store) -> tuple[int, int]:
-    """回傳 (前面還有幾張單, 大約再幾分鐘做好)。已做好的訂單回傳 (0, 0)。"""
+def estimate_for_order(session: Session, order: Order, store: Store) -> tuple[int, int, int]:
+    """
+    回傳 (前面還有幾張單, 系統預估再幾分鐘做好, 過去實際平均再幾分鐘做好)。已做好的訂單回傳 (0, 0, 0)。
+    系統預估 = 前面每一張單 + 我這張的「剩下的製餐分鐘」（用品項預設製餐時間）+ 學生回饋校正。
+    過去實際平均 = 同樣算法，但用品項近 30 天實際平均（一樣加上回饋校正，兩者才能直接比較）。
+    """
     if order.status not in ACTIVE_STATUSES:
-        return 0, 0
-    # 同一家店、還沒做好、而且比我早下單（id 比我小）的訂單數量——線上和櫃台一起算
-    ahead_orders = session.exec(
+        return 0, 0, 0
+    # 同一家店、還沒做好、而且比我早下單（id 比我小）的訂單——線上和櫃台一起算（先來先做）
+    ahead_orders = list(session.exec(
         select(Order)
         .where(Order.store_id == order.store_id)
         .where(Order.status.in_(ACTIVE_STATUSES))
         .where(Order.id < order.id)
-    ).all()
-    ahead = len(ahead_orders)
-    prep, _ = effective_prep_minutes(session, store)
-    item_prep = item_prep_map(session, store.id)
-    # 前面每一張單各自的製作分鐘（品項有設預設製餐時間就用它，沒設就用店家的每單分鐘）
-    ahead_minutes = sum(order_prep_minutes(o, item_prep, prep) for o in ahead_orders)
-    mine = order_prep_minutes(order, item_prep, prep)
-    if order.status == OrderStatus.preparing and order.started_at:
-        # 已經在做了：自己這一單只剩「這一單的製作分鐘 - 已經做了幾分鐘」
-        elapsed = (utc_now() - as_utc(order.started_at)).total_seconds() / 60
-        mine = max(1.0, mine - elapsed)
-    wait = round(ahead_minutes + mine) + eta_adjust_minutes(session, store.id)
-    return ahead, max(1, wait)
+    ).all())
+    basis = PrepBasis(session, store.id)
+    adjust = eta_adjust_minutes(session, store.id)
+    queue = ahead_orders + [order]
+
+    def total(b: dict[int, float]) -> int:
+        return max(1, round(queue_wait_minutes(queue, b, basis.fallback)) + adjust)
+
+    return len(ahead_orders), total(basis.system), total(basis.actual)
 
 
 def order_points(session: Session, order_id: int) -> int:
@@ -314,7 +311,7 @@ def order_points(session: Session, order_id: int) -> int:
 def order_to_read(session: Session, order: Order) -> OrderRead:
     """把 Order 轉成 API 回應格式，並算出前面還有幾張單、要等多久、預計幾點好。"""
     store = session.get(Store, order.store_id)
-    ahead, wait = estimate_for_order(session, order, store)
+    ahead, wait, actual_wait = estimate_for_order(session, order, store)
     feedback = session.exec(select(OrderFeedback).where(OrderFeedback.order_id == order.id)).first()
     return OrderRead(
         id=order.id,
@@ -339,6 +336,7 @@ def order_to_read(session: Session, order: Order) -> OrderRead:
         picked_up_at=as_utc(order.picked_up_at),
         orders_ahead=ahead,
         estimated_wait_minutes=wait,
+        actual_avg_wait_minutes=actual_wait,
         estimated_ready_at=utc_now() + timedelta(minutes=wait) if order.status in ACTIVE_STATUSES else None,
         initial_wait_minutes=order.initial_wait_minutes,
         initial_estimated_ready_at=as_utc(order.initial_estimated_ready_at),
@@ -400,7 +398,7 @@ def create_order(
 
     session.add(order)
     session.flush()  # 先拿到 order.id，才能算前面有幾張單
-    _, wait = estimate_for_order(session, order, store)
+    _, wait, _ = estimate_for_order(session, order, store)
     order.initial_wait_minutes = wait
     order.initial_estimated_ready_at = now + timedelta(minutes=wait)
     session.add(order)

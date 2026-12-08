@@ -148,6 +148,7 @@ export default function OrderStatusPage({ orderId, onBack, onOrderChange }: Prop
               {order.estimated_ready_at && (
                 <div>{t('etaLine', { time: formatTime(order.estimated_ready_at, lang), n: order.estimated_wait_minutes })}</div>
               )}
+              <div className="muted small">{t('actualAvgLine', { n: order.actual_avg_wait_minutes })}</div>
             </div>
           )}
 

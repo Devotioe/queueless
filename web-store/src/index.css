@@ -185,3 +185,9 @@ section { padding: 0 20px 24px; }
 .avg-prep .small { font-size: 0.8rem; }
 .apply-avg { font-size: 0.85rem; margin-top: 2px; white-space: nowrap; }
 .apply-avg:disabled { color: #8a94a3; text-decoration: none; cursor: default; }
+
+/* 店家狀態列：系統預估 / 過去實際平均 */
+.prep-summary { display: flex; flex-direction: column; gap: 4px; }
+.prep-line { display: flex; align-items: baseline; gap: 10px; }
+.prep-label { min-width: 6.5em; color: #4b5563; font-weight: 600; }
+.prep-line strong { font-size: 1.15rem; }

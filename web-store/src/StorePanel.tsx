@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { setStoreOpen, setStorePrep, type StoreAdmin } from './api'
+import { setStoreOpen, type StoreAdmin } from './api'
 import { useI18n } from './i18n'
 
 interface Props {
@@ -7,7 +7,7 @@ interface Props {
   onChange: (store: StoreAdmin) => void
 }
 
-// 店家狀態列：學生看到的等待時間（只由號碼佇列算出來）、每單分鐘、接單開關、預估準確度
+// 店家狀態列：學生看到的等待時間（系統預估，只由號碼佇列 × 品項製餐時間算出來）、過去實際平均、接單開關、預估準確度
 export default function StorePanel({ store, onChange }: Props) {
   const { t, tError } = useI18n()
   const [error, setError] = useState('')
@@ -25,7 +25,8 @@ export default function StorePanel({ store, onChange }: Props) {
   const avg = fb.average_delta_minutes
   const avgText =
     avg === null ? '' : avg < 0 ? t('avgEarly', { n: -avg }) : avg > 0 ? t('avgLate', { n: avg }) : t('avgOnTime')
-  const wait = store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMinutes', { n: store.estimated_wait_minutes })
+  const fmt = (n: number) => (n === 0 ? t('noWait') : t('aboutMinutes', { n }))
+  const wait = fmt(store.estimated_wait_minutes)
 
   return (
     <div className={`crowd-panel crowd-${store.is_open ? store.crowd_level : 'closed'}`}>
@@ -33,35 +34,24 @@ export default function StorePanel({ store, onChange }: Props) {
         <div>
           <h2 className="store-name">{store.name}</h2>
           <div className="crowd-now">{t('studentsSee', { wait, crowd: t(`crowd.${store.crowd_level}`) })}</div>
-          <div className="muted">{t('queueFormula', { n: store.active_order_count, m: store.prep_minutes })}</div>
         </div>
         <button className={store.is_open ? 'open-btn is-open' : 'open-btn'} onClick={() => run(() => setStoreOpen(store.id, !store.is_open))}>
           {store.is_open ? t('openOn') : t('openOff')}
         </button>
       </div>
       <div className="panel-row">
-        <div className="prep">
-          <span>{t('prepSetting')}</span>
-          <button
-            className="preset"
-            aria-label="-"
-            disabled={store.prep_minutes_setting <= 1}
-            onClick={() => run(() => setStorePrep(store.id, store.prep_minutes_setting - 1))}
-          >
-            −
-          </button>
-          <strong>
-            {store.prep_minutes_setting} {t('prepUnit')}
-          </strong>
-          <button
-            className="preset"
-            aria-label="+"
-            disabled={store.prep_minutes_setting >= 60}
-            onClick={() => run(() => setStorePrep(store.id, store.prep_minutes_setting + 1))}
-          >
-            ＋
-          </button>
-          {store.prep_source === 'recent' && <span className="muted">{t('prepRecent', { m: store.prep_minutes })}</span>}
+        <div className="prep-summary">
+          <div className="prep-line">
+            <span className="prep-label">{t('systemEstimate')}</span>
+            <strong>{fmt(store.estimated_wait_minutes)}</strong>
+          </div>
+          <div className="prep-line">
+            <span className="prep-label">{t('actualAverage')}</span>
+            <strong>{fmt(store.actual_avg_wait_minutes)}</strong>
+          </div>
+          <div className="muted small">
+            {store.active_order_count > 0 ? t('queueCount', { n: store.active_order_count }) : t('queueNone')}
+          </div>
         </div>
         <div className="accuracy">
           <div className="accuracy-title">{t('accuracyTitle')}</div>

@@ -59,7 +59,11 @@ export default function CallingScreen({ storeId, onExit }: Props) {
           </div>
         </div>
       )}
-      {board && <div className="calling-foot">{t('callingFooter', { n: board.estimated_wait_minutes })}</div>}
+      {board && (
+        <div className="calling-foot">
+          {t('callingFooter', { n: board.estimated_wait_minutes })}・{t('callingFooterActual', { n: board.actual_avg_wait_minutes })}
+        </div>
+      )}
     </div>
   )
 }

@@ -19,12 +19,10 @@ export interface Store {
   longitude: number | null
   description: string
   is_open: boolean
-  estimated_wait_minutes: number // 還沒做好的訂單數 × 每單分鐘
+  estimated_wait_minutes: number // 系統預估：還沒做好的每一張單 Σ（品項預設製餐時間 × 份數）
   crowd_level: CrowdLevel
   active_order_count: number // 還沒做好的訂單（線上 + 櫃台）
-  prep_minutes: number
-  prep_minutes_setting: number
-  prep_source: 'setting' | 'recent'
+  actual_avg_wait_minutes: number // 過去實際平均：同樣加總，但用品項近 30 天實際平均
 }
 
 export interface StoreDetail extends Store {
@@ -66,7 +64,8 @@ export interface Order {
   ready_at: string | null
   picked_up_at: string | null
   orders_ahead: number
-  estimated_wait_minutes: number
+  estimated_wait_minutes: number // 系統預估
+  actual_avg_wait_minutes: number // 過去實際平均（次要參考）
   estimated_ready_at: string | null
   initial_wait_minutes: number
   initial_estimated_ready_at: string | null

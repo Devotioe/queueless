@@ -5,15 +5,15 @@
 Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **check which stalls are less crowded before they go**. It works like McDonald's: **the system takes every order**.
 
 - 🧾 **Online orders and walk-in counter orders share one queue**: each shop gets **one pickup-number sequence per day** (001, 002, …), whether the order came from a student's phone or the counter
-- 🟢🟡🔴 Each shop's traffic light comes **only from that number queue**: unfinished orders × minutes per order (under 10 min green, 10–20 yellow, over 20 red). Students no longer report queue lengths
+- 🟢🟡🔴 Each shop's traffic light comes **only from that number queue**: the **system estimate** = the sum, over the unfinished orders, of each order's item prep times × quantity (under 10 min green, 10–20 yellow, over 20 red). Students no longer report queue lengths
 - 📱 After ordering, a student sees **their number, how many orders are ahead, and an estimated ready time**. Toasts slide down in two stages: a yellow **Order accepted — preparing** when the shop starts making it, then a red **Your order is ready!** when it is done (the tab title also changes). Tapping the toast opens the order
 - 📋 The **My orders** strip on the home screen appears **only while an order is still in progress** (placed / preparing / ready, or picked up but waiting for feedback). After pickup, once the student has given early/late feedback or tapped Skip — or 30 minutes have passed — it leaves the home screen. The full list is under **☰ → Orders**: active orders on top, **Order history** below
 - ⏱ After pickup, students say whether it felt **earlier, on time, or later than estimated**, then pick **how many minutes** from a dropdown (1–10, 15, 20, 25, 30). They can also tap **Skip** if they do not want to report; skipped answers are ignored by calibration. This calibrates the shop's ready-time estimates and gives the shop accuracy stats. It **never changes the traffic light**
 - ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone. The **☰** menu in the header has **Account** (name and mobile, editable or clearable), **Points**, and **Orders**
 - 🌙 The student app has **Light / Dark / System** appearance under ⚙️ (saved in the browser; default follows the device). The store app stays light
 - 📊 **Shop reports** (`#reports`): today / this month / this year (or pick a day, month, year): orders, revenue, cost, profit and margin, a revenue chart (by hour / day / month), a **pie chart of each item's share** (toggle revenue / quantity / profit; tiny slices are grouped as Other), a sortable per-item table, and CSV export in the browser. Each menu item can have a **unit cost** (`#costs`); items without a cost still count toward revenue but are left out of profit (and out of the profit pie) and flagged "No cost set". Only **picked-up** orders count. 🔒 This data stays in the shop's own database and is never sent to Queueless; costs are never exposed by the student API
-- ⏲️ **Item prep time** (「⚙️ 品項設定」, same page as costs): each menu item can have a **default prep time** in minutes, which becomes the basis for wait and ready-time estimates (see below). Next to it the page shows the item's **30-day average actual prep time**, measured from when the shop accepts and starts the order (`started_at`) to 「做好了」 (`ready_at`), with the number of orders it is based on, and a **「套用平均」** button that rounds the average and copies it into the default. A multi-item order counts its whole duration once for each item in it
-- 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
+- ⏲️ **Item prep time** (「⚙️ 品項設定」, same page as costs): each menu item can have a **default prep time** in minutes per serving, which becomes the basis for wait and ready-time estimates (see below). Next to it the page shows the item's **30-day average actual prep time per serving**, measured from when the shop accepts and starts the order (`started_at`) to 「做好了」 (`ready_at`), with the number of orders it is based on, and a **「套用平均」** button that rounds the average and copies it into the default. An order's time is split across its servings, so the average is per serving. There is **no shop-level "minutes per order" setting** any more
+- 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with **name + Taiwan mobile number** (not a student ID)
 
 > ⚠️ This is an MVP (minimum viable product) with **no login**: students type their **name and Taiwan mobile number** (09xxxxxxxx) and stores pick themselves from a list. The store board shows the name and a masked number (e.g. 0912-***-678).
@@ -31,7 +31,7 @@ queueless/
 ├── backend/          Backend: Python + FastAPI + SQLite (all data and logic live here)
 │   ├── app/
 │   │   ├── main.py        Entry point: creates the FastAPI app, sets up CORS, mounts routers
-│   │   ├── config.py      Every tunable number (crowd thresholds, default prep minutes, points, feedback calibration)
+│   │   ├── config.py      Every tunable number (crowd thresholds, fallback item prep minutes, points, feedback calibration)
 │   │   ├── database.py    SQLite database connection
 │   │   ├── models.py      Tables & API schemas (stores, menus, orders, order feedback, points)
 │   │   ├── services.py    Business logic: pickup numbers, wait estimate, traffic light, ETA, points
@@ -69,9 +69,12 @@ queueless/
 ### How is the wait estimated? (`backend/app/services.py`)
 
 1. **Queue**: the shop's unfinished orders (ordered + preparing), **online and counter together**.
-2. **Minutes per order**: each unfinished order takes its own prep minutes. If the items in that order have a **default prep time** (「⚙️ 品項設定」), the order uses the **slowest** of them (items are made at the same time; quantity does not multiply it). Items without a default use the shop's own "minutes per order" setting (default `DEFAULT_PREP_MINUTES` in `config.py`). Once the shop has at least 3 recent orders with real timestamps (start → done), that setting is averaged with the median actual prep time, kept within 0.5–2× the setting. If no item has a default, every order uses the shop setting, exactly as before.
-3. **Shop wait = the sum of 2 over the unfinished orders**, mapped to a color: **under 10 min green, 10–20 yellow, over 20 red**. Only the number queue is used. Student feedback is never an input to the traffic light.
-4. **One order**: orders ahead = unfinished orders placed before it; minutes left ≈ the prep minutes of the orders ahead + this order's own prep minutes (less if it is already being prepared).
+2. **Prep minutes of one order** = Σ (item prep time × quantity) over the order's lines.
+   - **System estimate**: an item's prep time = its **default prep time** set by the shop (「⚙️ 品項設定」) → if not set, the item's **30-day average** actual prep time → if neither exists, **5 min** (`FALLBACK_ITEM_PREP_MINUTES`).
+   - **Past actual average**: an item's prep time = its **30-day average** → if none, its default prep time → if neither exists, 5 min.
+   - An order that is already being prepared has the elapsed time since it started subtracted (at least 1 min remains).
+3. **Shop wait (system estimate) = the sum of 2 over the unfinished orders**, mapped to a color: **under 10 min green, 10–20 yellow, over 20 red**. The shop dashboard and calling screen show both the **system estimate** and the **past actual average** (the same sum using the past averages). The traffic light and the student side use the system estimate. Student feedback is never an input to the traffic light.
+4. **One order**: orders ahead = unfinished orders placed before it; minutes left ≈ the remaining prep minutes of the orders ahead + this order's own remaining prep minutes, plus the feedback calibration.
 5. **Early/late feedback calibration**: once a shop has at least 3 recent feedback entries, the median "earlier/later by N minutes" shifts the **ready-time estimate of individual orders** (capped at ±10 min). The shop's traffic light is unchanged.
 
 All of these numbers live in `backend/app/config.py` and can be tuned.
@@ -180,7 +183,6 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | GET | `/customers/{phone}/orders` | That customer's recent orders |
 | GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |
 | PATCH | `/store/{id}/open` | Pause / resume ordering |
-| PATCH | `/store/{id}/prep` | Set minutes per order |
 | GET | `/store/{id}/menu` | Shop-side menu including `unit_cost`, `default_prep_minutes`, and `avg_prep_minutes_30d` + `prep_sample_count` (the student `/stores/{id}/menu` never includes these) |
 | PATCH | `/store/{id}/menu/{item_id}/cost` | Set or clear an item's unit cost: `{"unit_cost": 58}` / `{"unit_cost": null}` |
 | PATCH | `/store/{id}/menu/{item_id}/prep` | Set or clear an item's default prep time in minutes (1–120): `{"default_prep_minutes": 4}` / `{"default_prep_minutes": null}` |
