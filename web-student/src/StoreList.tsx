@@ -1,7 +1,22 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { formatNumber, getCategories, getStores, type CrowdLevel, type Store } from './api'
 import { useI18n } from './i18n'
 import { isFinishedOrder, type MyOrder } from './App'
+
+// 地圖用到 Leaflet，比較大，所以切到「地圖」時才載入（lazy）
+const StoreMap = lazy(() => import('./StoreMap'))
+
+type HomeView = 'list' | 'map'
+const HOME_VIEW_KEY = 'queueless.studentHomeView'
+
+function initialHomeView(): HomeView {
+  if (window.location.hash === '#map') return 'map'
+  try {
+    return sessionStorage.getItem(HOME_VIEW_KEY) === 'map' ? 'map' : 'list'
+  } catch {
+    return 'list'
+  }
+}
 
 interface Props {
   myOrders: MyOrder[]
@@ -21,6 +36,18 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
   const [category, setCategory] = useState('')
   const [crowd, setCrowd] = useState<CrowdLevel | ''>('')
   const [maxWait, setMaxWait] = useState<number | ''>('')
+  // 列表 / 地圖 切換（記在 sessionStorage；網址 #map 也會直接開地圖）
+  const [homeView, setHomeView] = useState<HomeView>(initialHomeView)
+  const changeHomeView = (v: HomeView) => {
+    setHomeView(v)
+    try {
+      sessionStorage.setItem(HOME_VIEW_KEY, v)
+    } catch {
+      // 無痕模式等情況不能寫入也沒關係
+    }
+    const url = window.location.pathname + window.location.search + (v === 'map' ? '#map' : '')
+    window.history.replaceState(null, '', url)
+  }
 
   const activeOrders = myOrders.filter((o) => !isFinishedOrder(o))
 
@@ -68,6 +95,15 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
         <span><i className="dot dot-red" /> {t('legendRed')}</span>
       </p>
       <p className="muted small explain">{t('queueExplain')}</p>
+      <div className="view-toggle" role="tablist" aria-label={t('mapLabel')}>
+        <button type="button" role="tab" aria-selected={homeView === 'list'} className={homeView === 'list' ? 'is-on' : ''} onClick={() => changeHomeView('list')}>
+          {t('viewList')}
+        </button>
+        <button type="button" role="tab" aria-selected={homeView === 'map'} className={homeView === 'map' ? 'is-on' : ''} onClick={() => changeHomeView('map')}>
+          {t('viewMap')}
+        </button>
+      </div>
+
       <div className="filters">
         <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} />
         <div className="filter-row">
@@ -100,7 +136,13 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
       {error && <p className="error">{t('backendError', { msg: tError(error) })}</p>}
       {!loading && !error && stores.length === 0 && <p className="muted">{t('noMatch')}</p>}
 
-      {stores.map((store) => (
+      {homeView === 'map' && !loading && !error && (
+        <Suspense fallback={<p className="muted">{t('loading')}</p>}>
+          <StoreMap stores={stores} onSelectStore={onSelectStore} />
+        </Suspense>
+      )}
+
+      {homeView === 'list' && stores.map((store) => (
         <button key={store.id} className="card store-card" onClick={() => onSelectStore(store.id)}>
           <div className="row">
             <div className="name-line">
