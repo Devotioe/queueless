@@ -26,14 +26,12 @@ export default function StorePanel({ store, onChange }: Props) {
   const avgText =
     avg === null ? '' : avg < 0 ? t('avgEarly', { n: -avg }) : avg > 0 ? t('avgLate', { n: avg }) : t('avgOnTime')
   const fmt = (n: number) => (n === 0 ? t('noWait') : t('aboutMinutes', { n }))
-  const wait = fmt(store.estimated_wait_minutes)
 
   return (
     <div className={`crowd-panel crowd-${store.is_open ? store.crowd_level : 'closed'}`}>
       <div className="panel-top">
         <div>
           <h2 className="store-name">{store.name}</h2>
-          <div className="crowd-now">{t('studentsSee', { wait, crowd: t(`crowd.${store.crowd_level}`) })}</div>
         </div>
         <button className={store.is_open ? 'open-btn is-open' : 'open-btn'} onClick={() => run(() => setStoreOpen(store.id, !store.is_open))}>
           {store.is_open ? t('openOn') : t('openOff')}

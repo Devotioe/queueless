@@ -88,7 +88,6 @@ const zh = {
   costsMissing: '還有 {n} 個品項未設定成本',
   costsAllSet: '所有品項都已設定成本',
   // 店家狀態
-  studentsSee: '學生看到：{wait}・{crowd}',
   aboutMinutes: '約 {n} 分鐘',
   noWait: '不用等',
   'crowd.green': '人少',
@@ -233,7 +232,6 @@ const en: Record<Key, string> = {
   costInvalid: 'Enter a whole number, 0 or more',
   costsMissing: '{n} item(s) still have no cost',
   costsAllSet: 'All items have a cost',
-  studentsSee: 'Students see: {wait} · {crowd}',
   aboutMinutes: '~{n} minutes',
   noWait: 'No wait',
   'crowd.green': 'Quiet',
