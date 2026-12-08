@@ -93,6 +93,7 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
         <span><i className="dot dot-green" /> {t('legendGreen')}</span>
         <span><i className="dot dot-yellow" /> {t('legendYellow')}</span>
         <span><i className="dot dot-red" /> {t('legendRed')}</span>
+        {homeView === 'map' && <span><i className="dot dot-closed" /> {t('legendClosed')}</span>}
       </p>
       <p className="muted small explain">{t('queueExplain')}</p>
       <div className="view-toggle" role="tablist" aria-label={t('mapLabel')}>

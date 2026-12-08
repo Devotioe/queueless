@@ -21,13 +21,10 @@ type Status = 'green' | 'yellow' | 'red' | 'closed'
 const NCCU_CENTER: L.LatLngTuple = [24.9848, 121.5743]
 const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
-// 暗色模式用 CARTO 的深色圖磚（資料來源一樣是 OpenStreetMap），attribution 要同時寫 OSM 和 CARTO
-const DARK_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-const DARK_ATTR = `${OSM_ATTR} &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>`
+// 暗色模式：一樣用 OpenStreetMap 圖磚，只把「圖磚那一層」用 CSS 反轉成深色（.map-dark），標記和 popup 不受影響
 
 // 兩個標記的中心距離小於這個像素數，就視為疊在一起 → 合成一個標記
-const OVERLAP_PX = 30
-const STATUS_ORDER: Status[] = ['green', 'yellow', 'red', 'closed']
+const FIT_PADDING: L.PointTuple = [32, 32]
 
 const statusOf = (s: Store): Status => (s.is_open ? s.crowd_level : 'closed')
 
@@ -39,31 +36,124 @@ function hasCoords(s: Store): s is LocatedStore {
   return typeof s.latitude === 'number' && typeof s.longitude === 'number'
 }
 
-// 依「畫面像素距離」分組：座標完全一樣的一定同組；縮放改變時重新計算，放大後就會分開
-function groupByOverlap(map: L.Map, stores: LocatedStore[]): LocatedStore[][] {
-  const pts = stores.map((s) => map.latLngToContainerPoint([s.latitude, s.longitude]))
-  const parent = stores.map((_, i) => i)
-  const find = (i: number): number => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i]]
-      i = parent[i]
-    }
-    return i
-  }
-  for (let i = 0; i < stores.length; i++) {
-    for (let j = i + 1; j < stores.length; j++) {
-      if (pts[i].distanceTo(pts[j]) < OVERLAP_PX) parent[find(j)] = find(i)
-    }
-  }
-  const groups = new Map<number, LocatedStore[]>()
-  stores.forEach((s, i) => {
-    const root = find(i)
-    groups.set(root, [...(groups.get(root) ?? []), s])
-  })
-  return [...groups.values()]
+// 疊在一起的判斷：兩個「位置」在畫面上的距離小於兩個標記半徑之和（再留一點空隙）。
+// 標記大小：單店 26px、2 家 40px、3–4 家 44px、5 家以上 54px。
+// 分組用 complete-linkage：只有當兩組裡「最遠的兩個位置」也夠近才合併，
+// 所以不會像連鎖一樣把整條指南路串成一大團。
+// 座標完全一樣的店（安九食堂 ×3、集英樓 ×2）一定同組；放大地圖後其他組會自動拆開。
+const MARKER_GAP_PX = 2
+
+function markerSize(storeCount: number): number {
+  if (storeCount <= 1) return 26
+  if (storeCount === 2) return 40
+  if (storeCount <= 4) return 44
+  return 54
 }
 
-// 標記的 HTML：單店 = 一個彩色圓點；多店 = 白色圓圈裡放每家店的小色點
+interface Place {
+  lat: number
+  lng: number
+  stores: LocatedStore[]
+  pt: L.Point // 這個位置在畫面上的像素座標
+}
+
+interface Cluster {
+  places: Place[]
+  anchor: L.Point // 真正的位置（成員位置的平均）
+  pos: L.Point // 畫出來的位置（可能被推開，避免和其他標記重疊）
+  r: number // 標記半徑
+}
+
+function groupByOverlap(map: L.Map, stores: LocatedStore[]): Cluster[] {
+  // 先把座標完全一樣的店放在同一個「位置」
+  const byCoord = new Map<string, Place>()
+  for (const s of stores) {
+    const k = `${s.latitude.toFixed(5)},${s.longitude.toFixed(5)}`
+    const place = byCoord.get(k)
+    if (place) place.stores.push(s)
+    else byCoord.set(k, { lat: s.latitude, lng: s.longitude, stores: [s], pt: map.latLngToContainerPoint([s.latitude, s.longitude]) })
+  }
+  let clusters: Place[][] = [...byCoord.values()].map((p) => [p])
+  const radius = (c: Place[]) => markerSize(c.reduce((n, p) => n + p.stores.length, 0)) / 2
+  for (;;) {
+    let best: { d: number; i: number; j: number } | null = null
+    for (let i = 0; i < clusters.length; i++) {
+      for (let j = i + 1; j < clusters.length; j++) {
+        let d = 0
+        for (const a of clusters[i]) for (const b of clusters[j]) d = Math.max(d, a.pt.distanceTo(b.pt))
+        const limit = radius(clusters[i]) + radius(clusters[j]) + MARKER_GAP_PX
+        if (d < limit && (best === null || d < best.d)) best = { d, i, j }
+      }
+    }
+    if (!best) break
+    clusters[best.i] = [...clusters[best.i], ...clusters[best.j]]
+    clusters.splice(best.j, 1)
+  }
+  const result: Cluster[] = clusters.map((places) => {
+    const anchor = L.point(
+      places.reduce((sum, p) => sum + p.pt.x, 0) / places.length,
+      places.reduce((sum, p) => sum + p.pt.y, 0) / places.length,
+    )
+    return { places, anchor, pos: anchor.clone(), r: radius(places) }
+  })
+  spreadApart(result)
+  return result
+}
+
+// 合併之後，相鄰的「多店標記」本身還是可能疊在一起（例如指南路上的幾團）。
+// 這裡把它們從真正的位置輕輕推開：只推到剛好不重疊，而且最多推開 MAX_SHIFT_PX，
+// 不會跑到別條街。放大後組會拆開，標記也會回到原本的位置。
+const MAX_SHIFT_PX = 26
+
+function spreadApart(clusters: Cluster[]) {
+  for (let iter = 0; iter < 40; iter++) {
+    let moved = false
+    for (let i = 0; i < clusters.length; i++) {
+      for (let j = i + 1; j < clusters.length; j++) {
+        const a = clusters[i]
+        const b = clusters[j]
+        const need = a.r + b.r + MARKER_GAP_PX
+        let dx = b.pos.x - a.pos.x
+        let dy = b.pos.y - a.pos.y
+        let d = Math.hypot(dx, dy)
+        if (d >= need) continue
+        if (d < 0.01) {
+          dx = 1
+          dy = 0
+          d = 1
+        }
+        const push = (need - d) / 2
+        const ux = dx / d
+        const uy = dy / d
+        for (const [c, sign] of [[a, -1], [b, 1]] as const) {
+          const next = L.point(c.pos.x + sign * ux * push, c.pos.y + sign * uy * push)
+          const shift = next.distanceTo(c.anchor)
+          c.pos = shift > MAX_SHIFT_PX ? c.anchor.add(next.subtract(c.anchor).multiplyBy(MAX_SHIFT_PX / shift)) : next
+        }
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+}
+
+function clusterStores(c: Cluster, order: LocatedStore[]): LocatedStore[] {
+  return c.places.flatMap((p) => p.stores).sort((a, b) => order.indexOf(a) - order.indexOf(b))
+}
+
+// 一組店的共同地點名稱：例如「安九食堂 A 區 / F 區 / D 區」→「安九食堂」
+function commonPlace(group: LocatedStore[]): string | null {
+  const buildings = group.map((s) => s.building)
+  if (buildings.every((b) => b === buildings[0])) return buildings[0]
+  let prefix = buildings[0]
+  for (const b of buildings) {
+    while (prefix && !b.startsWith(prefix)) prefix = prefix.slice(0, -1)
+  }
+  prefix = prefix.trim()
+  return prefix.length >= 2 ? prefix : null
+}
+
+// 標記的 HTML：單店 = 一個彩色圓點；多店 = 白色圓圈裡放每家店的小色點（每家一個，看得出各自的燈號）
 function markerIcon(group: LocatedStore[]): L.DivIcon {
   if (group.length === 1) {
     return L.divIcon({
@@ -74,13 +164,11 @@ function markerIcon(group: LocatedStore[]): L.DivIcon {
       popupAnchor: [0, -14],
     })
   }
-  const shown = group.slice(0, 4)
-  const dots = shown.map((s) => `<i class="map-mini pin-${statusOf(s)}"></i>`).join('')
-  const extra = group.length > 4 ? `<b class="map-count">+${group.length - 4}</b>` : ''
-  const size = group.length <= 2 ? 38 : 46
+  const dots = group.map((s) => `<i class="map-mini pin-${statusOf(s)}"></i>`).join('')
+  const size = markerSize(group.length)
   return L.divIcon({
     className: 'map-marker',
-    html: `<span class="map-pin map-pin-multi" style="width:${size}px;height:${size}px">${dots}${extra}</span>`,
+    html: `<span class="map-pin map-pin-multi" style="width:${size}px;height:${size}px">${dots}</span>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -size / 2],
@@ -96,6 +184,8 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
   const markersRef = useRef<L.LayerGroup | null>(null)
   const meRef = useRef<L.CircleMarker | null>(null)
   const fittedRef = useRef(false)
+  const boundsRef = useRef<L.LatLngBounds | null>(null)
+  const userMovedRef = useRef(false)
   const openGroupKeyRef = useRef<string | null>(null)
   const onSelectRef = useRef(onSelectStore)
   onSelectRef.current = onSelectStore
@@ -112,11 +202,23 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
     const map = L.map(el, { center: NCCU_CENTER, zoom: 16, zoomControl: true, scrollWheelZoom: true })
     mapRef.current = map
     markersRef.current = L.layerGroup().addTo(map)
+    fittedRef.current = false // React StrictMode 會重建地圖；新地圖要重新 fit
     const onZoom = () => setZoomTick((n) => n + 1)
     map.on('zoomend', onZoom)
     map.on('popupclose', () => {
       openGroupKeyRef.current = null
     })
+    // 使用者自己拖曳 / 縮放過，就不再自動重新 fit（例如手機轉向時）
+    map.on('dragstart', () => {
+      userMovedRef.current = true
+    })
+    const container = map.getContainer()
+    const markMoved = () => {
+      userMovedRef.current = true
+    }
+    container.addEventListener('wheel', markMoved, { passive: true })
+    container.addEventListener('dblclick', markMoved)
+    container.querySelector('.leaflet-control-zoom')?.addEventListener('click', markMoved)
     // popup 裡的「看菜單・點餐」按鈕：用事件委派，按鈕帶 data-store-id
     const onClick = (e: Event) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-store-id]')
@@ -126,6 +228,9 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
     // 容器大小改變（例如手機轉橫向）時重新計算
     const ro = new ResizeObserver(() => {
       map.invalidateSize()
+      if (fittedRef.current && !userMovedRef.current && boundsRef.current) {
+        map.fitBounds(boundsRef.current, { padding: FIT_PADDING, maxZoom: 17, animate: false })
+      }
       setZoomTick((n) => n + 1)
     })
     ro.observe(el)
@@ -140,18 +245,12 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
     }
   }, [])
 
-  // 圖磚：淺色用 OpenStreetMap，暗色用 CARTO Dark
+  // 圖磚：OpenStreetMap（暗色模式由 CSS 把圖磚層變深色）
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
-    if (tilesRef.current) tilesRef.current.remove()
-    const dark = resolved === 'dark'
-    tilesRef.current = L.tileLayer(dark ? DARK_URL : OSM_URL, {
-      attribution: dark ? DARK_ATTR : OSM_ATTR,
-      maxZoom: 19,
-      subdomains: 'abcd',
-    }).addTo(map)
-  }, [resolved])
+    if (!map || tilesRef.current) return
+    tilesRef.current = L.tileLayer(OSM_URL, { attribution: OSM_ATTR, maxZoom: 19 }).addTo(map)
+  }, [])
 
   // 畫標記（店家資料、縮放、語言改變時重畫）
   useEffect(() => {
@@ -161,7 +260,8 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
 
     if (!fittedRef.current && located.length > 0) {
       const bounds = L.latLngBounds(located.map((s) => [s.latitude, s.longitude] as L.LatLngTuple))
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 17 })
+      boundsRef.current = bounds
+      map.fitBounds(bounds, { padding: FIT_PADDING, maxZoom: 17, animate: false })
       fittedRef.current = true
     }
 
@@ -169,12 +269,19 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
     const reopenKey = openGroupKeyRef.current
     layer.clearLayers()
 
-    for (const group of groups) {
+    for (const cluster of groups) {
+      const group = clusterStores(cluster, located)
       const key = group.map((s) => s.id).sort((a, b) => a - b).join('-')
-      // 多店標記放在成員座標的平均位置（座標一樣時就是那個位置）
-      const lat = group.reduce((sum, s) => sum + s.latitude, 0) / group.length
-      const lng = group.reduce((sum, s) => sum + s.longitude, 0) / group.length
-      const marker = L.marker([lat, lng], {
+      // 被推開的標記：畫一條細線連回真正的位置，並在那裡點一個小點
+      if (cluster.pos.distanceTo(cluster.anchor) > 3) {
+        const from = map.containerPointToLatLng(cluster.anchor)
+        const to = map.containerPointToLatLng(cluster.pos)
+        layer.addLayer(L.polyline([from, to], { color: '#4b5563', weight: 1.5, opacity: 0.7, interactive: false }))
+        layer.addLayer(
+          L.circleMarker(from, { radius: 3, color: '#ffffff', weight: 1.5, fillColor: '#4b5563', fillOpacity: 1, interactive: false }),
+        )
+      }
+      const marker = L.marker(map.containerPointToLatLng(cluster.pos), {
         icon: markerIcon(group),
         keyboard: true,
         title: group.map((s) => s.name).join('、'),
@@ -182,10 +289,14 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
         zIndexOffset: group.length > 1 ? 100 : 0,
       })
 
-      const sameBuilding = group.every((s) => s.building === group[0].building)
+      // 標題：同一棟樓 → 樓名（安九食堂）；附近不同地址 → 「附近 N 家店」
+      const sameSpot = group.every((s) => s.latitude === group[0].latitude && s.longitude === group[0].longitude)
+      const place = sameSpot ? commonPlace(group) : null
       const header =
         group.length > 1
-          ? `<div class="map-popup-title">📍 ${escapeHtml(sameBuilding ? group[0].building : t('mapNearby', { n: group.length }))}</div>`
+          ? `<div class="map-popup-title">📍 ${escapeHtml(place ?? t('mapNearby', { n: group.length }))}${
+              place ? `<span class="map-popup-count">${escapeHtml(t('mapStoreCount', { n: group.length }))}</span>` : ''
+            }</div>`
           : ''
       const rows = group
         .map((s) => {
@@ -210,6 +321,7 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
         className: 'ql-popup',
         maxWidth: 300,
         minWidth: 220,
+        maxHeight: 340, // 多店 popup 太長時在 popup 裡捲動
         autoPanPadding: [16, 16],
       })
       marker.on('popupopen', () => {
@@ -252,29 +364,19 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
     )
   }
 
-  const counts = useMemo(() => {
-    const c: Record<Status, number> = { green: 0, yellow: 0, red: 0, closed: 0 }
-    for (const s of located) c[statusOf(s)]++
-    return c
-  }, [located])
-
   return (
     <div className="map-wrap">
-      <div ref={containerRef} className="store-map" role="region" aria-label={t('mapLabel')} />
+      <div
+        ref={containerRef}
+        className={`store-map${resolved === 'dark' ? ' map-dark' : ''}`}
+        role="region"
+        aria-label={t('mapLabel')}
+      />
       <button type="button" className="map-locate" onClick={locateMe} disabled={locating}>
         {locating ? t('mapLocating') : t('mapLocate')}
       </button>
       {located.length === 0 && <p className="map-empty muted">{t('mapNoCoords')}</p>}
       {locateError && <p className="error small">{t('mapLocateFailed')}</p>}
-      <p className="legend muted map-legend">
-        {STATUS_ORDER.map((st) => (
-          <span key={st}>
-            <i className={`dot dot-${st}`} />{' '}
-            {st === 'closed' ? t('legendClosed') : t(st === 'green' ? 'legendGreen' : st === 'yellow' ? 'legendYellow' : 'legendRed')}
-            <b className="map-legend-count">{counts[st]}</b>
-          </span>
-        ))}
-      </p>
     </div>
   )
 }

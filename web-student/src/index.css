@@ -324,10 +324,8 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
   background: #ffffff; border: 2px solid #4b5563;
 }
 .map-mini { display: block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.15); }
-.map-count { font-size: 0.7rem; color: #1f2328; }
 [data-theme="dark"] .map-pin { border-color: #e8eaed; }
 [data-theme="dark"] .map-pin-multi { background: #1c1f24; border-color: #c4c7cc; }
-[data-theme="dark"] .map-count { color: #e8eaed; }
 
 /* popup */
 .ql-popup .leaflet-popup-content-wrapper {
@@ -349,3 +347,9 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .leaflet-bar a, .leaflet-control-attribution { background: var(--card); color: var(--fg); }
 .leaflet-bar a:hover { background: var(--close-bg); color: var(--fg); }
 .leaflet-control-attribution a { color: var(--link); }
+
+/* 暗色模式的地圖：只反轉圖磚層（標記、popup、控制項在別層，顏色不變） */
+.store-map.map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.9) saturate(0.7);
+}
+.map-popup-count { margin-left: 6px; font-weight: 600; font-size: 0.8rem; color: var(--muted); }
