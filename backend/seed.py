@@ -215,8 +215,12 @@ def build_orders(store: Store, queue: tuple, now, number_offset: int = 0) -> tup
         if status in (OrderStatus.preparing, OrderStatus.ready, OrderStatus.picked_up):
             order.started_at = created + timedelta(minutes=1)
         if status in (OrderStatus.ready, OrderStatus.picked_up):
-            # 實際製作時間 ≈ 每單分鐘（稍微上下浮動），提供「最近實際製作時間」的資料
-            actual = max(1, prep + (0, 1, -1, 0)[idx % 4])
+            # 實際製作時間 ≈ 每單分鐘（稍微上下浮動），提供「最近實際製作時間」的資料。
+            # 大隻佬食堂的歷史訂單依品項有不同的製餐時間，今天的訂單也照同樣的品項時間，平均才一致
+            if store.name == HISTORY_STORE_NAME:
+                actual = max(1.0, actual_prep(store, item.name) + (0, 0.5, -0.5, 0)[idx % 4])
+            else:
+                actual = max(1, prep + (0, 1, -1, 0)[idx % 4])
             order.ready_at = order.started_at + timedelta(minutes=actual)
         if status == OrderStatus.picked_up:
             order.picked_up_at = order.ready_at + timedelta(minutes=1)
@@ -249,12 +253,10 @@ def _history_order(store: Store, rng: random.Random, d: date, hour: int, number:
     lines = rng.choices(range(len(menu)), weights=ITEM_WEIGHTS[: len(menu)], k=rng.choices([1, 2, 3], [60, 30, 10])[0])
     picked = sorted(set(lines))
     created = _local_to_utc(d, hour, rng.randrange(0, 60))
-    ready = created + timedelta(minutes=1 + store.avg_prep_minutes + rng.choice([0, 1, -1, 0]))
     order = Order(
         store_id=store.id, source=OrderSource.counter if rng.random() < 0.3 else OrderSource.online,
         business_date=d.isoformat(), pickup_number=number, status=OrderStatus.picked_up,
-        created_at=created, started_at=created + timedelta(minutes=1), ready_at=ready,
-        picked_up_at=ready + timedelta(minutes=1), updated_at=ready + timedelta(minutes=1),
+        created_at=created,
         initial_wait_minutes=store.avg_prep_minutes * 2,
         initial_estimated_ready_at=created + timedelta(minutes=store.avg_prep_minutes * 2),
     )
@@ -263,6 +265,14 @@ def _history_order(store: Store, rng: random.Random, d: date, hour: int, number:
         qty = 2 if rng.random() < 0.15 else 1
         order.items.append(OrderItem(menu_item_id=menu[i].id, name=menu[i].name, unit_price=menu[i].price, quantity=qty))
     order.total_price = sum(it.unit_price * it.quantity for it in order.items)
+    # 時間點：下單 →（約 1 分）接單開始製作 →（這一單的製餐時間）做好 →（客人來拿，0~4 分）取餐
+    # 製餐時間依品項：取訂單裡「最慢的品項」的示範製餐時間，再乘上隨機浮動（見 ITEM_PREP）
+    base = max(actual_prep(store, it.name) for it in order.items)
+    prep = max(1.0, base * rng.uniform(0.75, 1.25))
+    order.started_at = created + timedelta(minutes=rng.uniform(0.5, 1.5))
+    order.ready_at = order.started_at + timedelta(minutes=prep)
+    order.picked_up_at = order.ready_at + timedelta(minutes=rng.uniform(0.5, 4))
+    order.updated_at = order.picked_up_at
     return order
 
 
@@ -299,6 +309,30 @@ def build_history(store: Store, now) -> tuple[list[Order], int]:
     return orders, len(earlier_hours)
 
 
+# 品項製餐時間（示範）：(店家, 品項) → (預設製餐時間（分鐘）, 歷史訂單的實際平均製餐時間（分鐘）)
+# 預設值等於店家的「每單分鐘」，所以一開始的等待時間和紅綠燈跟以前一樣；
+# 實際平均故意和預設有點差距，店家可以在「品項設定」按「套用平均」改用實際值。
+# 製餐時間 = 接單開始製作 → 做好了。沒列到的品項：預設 = 店家每單分鐘。
+ITEM_PREP: dict[tuple[str, str], tuple[int, float]] = {
+    # 大隻佬食堂（每單 2 分）
+    ("大隻佬食堂", "牛肉麵"): (2, 4.0),
+    ("大隻佬食堂", "半筋半肉牛肉麵"): (2, 4.5),
+    ("大隻佬食堂", "蔥燒雞腿乾麵"): (2, 3.5),
+    ("大隻佬食堂", "紅燒牛肉飯"): (2, 3.0),
+    ("大隻佬食堂", "紅油抄手"): (2, 2.5),
+    # 其他店家：預設沿用店家每單分鐘
+}
+
+
+def demo_prep(store: Store, item_name: str) -> int:
+    return ITEM_PREP.get((store.name, item_name), (store.avg_prep_minutes, 0))[0]
+
+
+def actual_prep(store: Store, item_name: str) -> float:
+    """歷史訂單裡這個品項的示範實際製餐時間（沒列到 = 店家每單分鐘）。"""
+    return ITEM_PREP.get((store.name, item_name), (0, store.avg_prep_minutes))[1]
+
+
 # 示範成本：大約售價的 38–50%。大隻佬食堂用手動指定的值，其中「紅油抄手」故意不設
 STORE6_COSTS = {"牛肉麵": 58, "半筋半肉牛肉麵": 72, "蔥燒雞腿乾麵": 52, "紅燒牛肉飯": 60, "紅油抄手": None}
 
@@ -328,7 +362,10 @@ def seed() -> None:
             queue = data.pop("queue")
             store = Store(**data)  # ** 把字典展開成關鍵字參數：Store(name=..., category=..., ...)
             # 透過 Relationship 直接把菜單掛在店家底下，commit 時會一起存進去
-            store.menu_items = [MenuItem(name=n, price=p, unit_cost=demo_cost(store.name, n, p)) for n, p in menu]
+            store.menu_items = [
+                MenuItem(name=n, price=p, unit_cost=demo_cost(store.name, n, p), default_prep_minutes=demo_prep(store, n))
+                for n, p in menu
+            ]
             session.add(store)
             session.flush()  # 先拿到 store.id 和菜單 id，下面的訂單要用
 

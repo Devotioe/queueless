@@ -4,10 +4,12 @@ services.py —— 放「商業邏輯」：取餐號碼、等待時間、紅綠�
 把這些邏輯從路由（routers）抽出來，學生端和店家端都能共用，也比較好測試。
 
 【預估等待時間怎麼算？（像麥當勞，系統知道整個佇列）】
-  1. 還沒做好的訂單數 = 這家店「已下單 + 製作中」的訂單（線上預購 + 現場櫃台，同一組號碼）
-  2. 每單製作分鐘 = 店家設定值；如果最近有足夠多「開始製作 → 做好了」的實際紀錄，
-     就用「設定值」和「實際時間中位數（限制在設定值的 0.5 ~ 2 倍）」的平均
-  3. 店家的預估等待 = 1 × 2 → 依 config.py 的門檻換成綠 / 黃 / 紅
+  1. 還沒做好的訂單 = 這家店「已下單 + 製作中」的訂單（線上預購 + 現場櫃台，同一組號碼）
+  2. 每張單的製作分鐘 = 訂單裡品項的「預設製餐時間」（多個品項取最久的）；
+     品項沒設 → 店家設定值；如果最近有足夠多「開始製作 → 做好了」的實際紀錄，
+     店家設定值會和「實際時間中位數（限制在設定值的 0.5 ~ 2 倍）」取平均
+  3. 店家的預估等待 = 還沒做好的每一張單的製作分鐘「加總」 → 依 config.py 的門檻換成綠 / 黃 / 紅
+     （品項都沒設預設製餐時間時 = 訂單數 × 每單分鐘，和以前一樣）
      ⚠️ 紅綠燈「只」看號碼佇列，不使用任何學生回報 / 回饋。
 
 【個別訂單】前面還有幾張單、大約再幾分鐘、預計幾點做好。
@@ -125,11 +127,80 @@ def effective_prep_minutes(session: Session, store: Store) -> tuple[float, str]:
     return round((setting + actual) / 2, 1), "recent"
 
 
+# ---------------------------------------------------------------------------
+# 品項預設製餐時間 → 每一張訂單的製作分鐘
+# ---------------------------------------------------------------------------
+
+
+def item_prep_map(session: Session, store_id: int) -> dict[int, int | None]:
+    """這家店每個品項的預設製餐時間（None = 未設定）。"""
+    rows = session.exec(
+        select(MenuItem.id, MenuItem.default_prep_minutes).where(MenuItem.store_id == store_id)
+    ).all()
+    return {item_id: prep for item_id, prep in rows}
+
+
+def order_prep_minutes(order: Order, item_prep: dict[int, int | None], store_prep: float) -> float:
+    """
+    一張訂單要做幾分鐘：
+      - 訂單裡的品項有設「預設製餐時間」→ 用品項的值；沒設的品項 → 用店家的每單分鐘（store_prep）
+      - 一張單有多個品項時，廚房會同時做，所以取「最久的那個品項」（份數不另外加倍）
+      - 全部品項都沒設 → 就是店家的每單分鐘（和以前完全一樣）
+    """
+    bases = []
+    for line in order.items:
+        item_default = item_prep.get(line.menu_item_id)
+        bases.append(float(item_default) if item_default is not None else store_prep)
+    return max(bases) if bases else store_prep
+
+
+PREP_AVERAGE_DAYS = 30
+
+
+def item_prep_averages_30d(session: Session, store_id: int) -> dict[int, tuple[float | None, int]]:
+    """
+    每個品項「過去 30 天實際平均出餐時間」（分鐘，一位小數）與樣本數。
+
+    【時間區間】從「店家接單、開始製作」（started_at）到「做好了」（ready_at）。
+      不算到「已取餐」：學生晚來拿會把數字拉長，那不是製餐時間。
+      很舊的資料若沒有 started_at，改用下單時間 created_at。
+    【多品項訂單】把整張訂單的時間算給訂單裡的「每一個」品項各一次（同一品項點 2 份也只算一次）。
+      所以配著慢品項一起點的快品項，平均會稍微被拉長。
+    【只算】有做好時間、且做好時間在最近 30 天內的訂單；超過 3 小時的異常值略過。
+    """
+    since = utc_now() - timedelta(days=PREP_AVERAGE_DAYS)
+    orders = session.exec(
+        select(Order)
+        .where(Order.store_id == store_id)
+        .where(Order.ready_at.is_not(None))
+        .where(Order.ready_at >= since)
+    ).all()
+    samples: dict[int, list[float]] = {}
+    for order in orders:
+        start = as_utc(order.started_at) or as_utc(order.created_at)
+        minutes = (as_utc(order.ready_at) - start).total_seconds() / 60
+        if minutes <= 0 or minutes > 180:
+            continue
+        for item_id in {line.menu_item_id for line in order.items}:
+            samples.setdefault(item_id, []).append(minutes)
+    result: dict[int, tuple[float | None, int]] = {}
+    for item_id, values in samples.items():
+        result[item_id] = (round(sum(values) / len(values), 1), len(values))
+    return result
+
+
 def store_to_read(session: Session, store: Store) -> StoreRead:
-    """把資料庫裡的 Store 轉成 StoreRead：預估等待 = 還沒做好的訂單數 × 每單分鐘。"""
-    active = len(active_orders(session, store.id))
+    """把資料庫裡的 Store 轉成 StoreRead：預估等待 = 還沒做好的每一張訂單的製作分鐘加總。"""
+    orders = active_orders(session, store.id)
+    active = len(orders)
     prep, prep_source = effective_prep_minutes(session, store)
-    wait = round(active * prep)
+    item_prep = item_prep_map(session, store.id)
+    per_order = [order_prep_minutes(o, item_prep, prep) for o in orders]
+    wait = round(sum(per_order))
+    if active and any(v is not None for v in item_prep.values()):
+        # 顯示用的「每單約幾分」= 佇列裡每張單的平均，讓「張數 × 每單分鐘 ≈ 等待」仍然成立
+        prep = round(sum(per_order) / active, 1)
+        prep_source = "items"
     return StoreRead(
         id=store.id,
         name=store.name,
@@ -214,20 +285,23 @@ def estimate_for_order(session: Session, order: Order, store: Store) -> tuple[in
     if order.status not in ACTIVE_STATUSES:
         return 0, 0
     # 同一家店、還沒做好、而且比我早下單（id 比我小）的訂單數量——線上和櫃台一起算
-    ahead = session.exec(
-        select(func.count())
-        .select_from(Order)
+    ahead_orders = session.exec(
+        select(Order)
         .where(Order.store_id == order.store_id)
         .where(Order.status.in_(ACTIVE_STATUSES))
         .where(Order.id < order.id)
-    ).one()
+    ).all()
+    ahead = len(ahead_orders)
     prep, _ = effective_prep_minutes(session, store)
-    mine = prep
+    item_prep = item_prep_map(session, store.id)
+    # 前面每一張單各自的製作分鐘（品項有設預設製餐時間就用它，沒設就用店家的每單分鐘）
+    ahead_minutes = sum(order_prep_minutes(o, item_prep, prep) for o in ahead_orders)
+    mine = order_prep_minutes(order, item_prep, prep)
     if order.status == OrderStatus.preparing and order.started_at:
-        # 已經在做了：自己這一單只剩「每單分鐘 - 已經做了幾分鐘」
+        # 已經在做了：自己這一單只剩「這一單的製作分鐘 - 已經做了幾分鐘」
         elapsed = (utc_now() - as_utc(order.started_at)).total_seconds() / 60
-        mine = max(1.0, prep - elapsed)
-    wait = round(ahead * prep + mine) + eta_adjust_minutes(session, store.id)
+        mine = max(1.0, mine - elapsed)
+    wait = round(ahead_minutes + mine) + eta_adjust_minutes(session, store.id)
     return ahead, max(1, wait)
 
 

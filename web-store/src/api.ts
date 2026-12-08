@@ -49,6 +49,9 @@ export interface MenuItem {
 // 店家端菜單：多了單位成本（學生端 API 不會回傳成本）
 export interface MenuItemAdmin extends MenuItem {
   unit_cost: number | null
+  default_prep_minutes: number | null // 品項預設製餐時間（分鐘）；null = 未設定 → 預估用店家的每單分鐘
+  avg_prep_minutes_30d: number | null // 近 30 天實際平均出餐時間（接單開始製作 → 做好了）；null = 沒有資料
+  prep_sample_count: number // 平均用了幾張訂單
 }
 
 export type ReportPeriod = 'day' | 'month' | 'year'
@@ -196,6 +199,11 @@ export const setItemCost = (storeId: number, itemId: number, unitCost: number | 
   request<MenuItemAdmin>(`/store/${storeId}/menu/${itemId}/cost`, {
     method: 'PATCH',
     body: JSON.stringify({ unit_cost: unitCost }),
+  })
+export const setItemPrep = (storeId: number, itemId: number, minutes: number | null) =>
+  request<MenuItemAdmin>(`/store/${storeId}/menu/${itemId}/prep`, {
+    method: 'PATCH',
+    body: JSON.stringify({ default_prep_minutes: minutes }),
   })
 export const getReport = (storeId: number, period: ReportPeriod, date?: string | null) => {
   const params = new URLSearchParams({ period })

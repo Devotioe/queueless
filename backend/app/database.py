@@ -45,6 +45,10 @@ def create_db_and_tables() -> None:
         if "unit_cost" not in mi_columns:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE menuitem ADD COLUMN unit_cost INTEGER"))
+        # 品項預設製餐時間：同樣的做法，舊庫補上欄位，既有菜單留空（預估沿用店家的每單分鐘）
+        if "default_prep_minutes" not in mi_columns:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE menuitem ADD COLUMN default_prep_minutes INTEGER"))
 
     # create_all 不會幫現有的表加欄位；「不回報」需要 skipped 欄位，有舊庫就補上。
     if "orderfeedback" in inspector.get_table_names():

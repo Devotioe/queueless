@@ -19,6 +19,7 @@ from app.models import (
     MenuItem,
     MenuItemAdmin,
     MenuItemCostUpdate,
+    MenuItemPrepUpdate,
     Order,
     OrderRead,
     OrderSource,
@@ -32,7 +33,14 @@ from app.models import (
 )
 from app.phone import normalize_name, normalize_phone
 from app.reports import build_report
-from app.services import advance_order, create_order, mark_picked_up, order_to_read, store_to_admin
+from app.services import (
+    advance_order,
+    create_order,
+    item_prep_averages_30d,
+    mark_picked_up,
+    order_to_read,
+    store_to_admin,
+)
 
 # prefix：這個 router 裡所有網址前面都會自動加上 /store/{store_id}
 router = APIRouter(prefix="/store/{store_id}", tags=["店家端 Store"])
@@ -116,29 +124,72 @@ def update_order_status(store_id: int, order_id: int, data: OrderStatusUpdate, s
 
 
 # ---------------------------------------------------------------------------
-# 品項成本與報表（資料只在這個後端的資料庫裡，不會傳到任何外部服務）
+# 品項設定（成本、預設製餐時間）與報表（資料只在這個後端的資料庫裡，不會傳到任何外部服務）
 # ---------------------------------------------------------------------------
+
+
+def menu_admin_rows(session: Session, store_id: int) -> list[MenuItemAdmin]:
+    items = session.exec(select(MenuItem).where(MenuItem.store_id == store_id).order_by(MenuItem.id)).all()
+    averages = item_prep_averages_30d(session, store_id)
+    rows = []
+    for item in items:
+        avg, count = averages.get(item.id, (None, 0))
+        rows.append(
+            MenuItemAdmin(
+                id=item.id,
+                store_id=item.store_id,
+                name=item.name,
+                price=item.price,
+                is_available=item.is_available,
+                unit_cost=item.unit_cost,
+                default_prep_minutes=item.default_prep_minutes,
+                avg_prep_minutes_30d=avg,
+                prep_sample_count=count,
+            )
+        )
+    return rows
+
+
+def menu_admin_row(session: Session, item: MenuItem) -> MenuItemAdmin:
+    return next(r for r in menu_admin_rows(session, item.store_id) if r.id == item.id)
+
+
+def get_store_item_or_404(store_id: int, item_id: int, session: Session) -> MenuItem:
+    get_store_or_404(store_id, session)
+    item = session.get(MenuItem, item_id)
+    if item is None or item.store_id != store_id:
+        raise HTTPException(status_code=404, detail="這家店沒有這個品項")
+    return item
 
 
 @router.get("/menu", response_model=list[MenuItemAdmin])
 def list_menu_with_cost(store_id: int, session: Session = Depends(get_session)):
-    """店家端的菜單：含單位成本（學生端的 /stores/{id}/menu 不會回傳成本）。"""
+    """店家端的菜單：含單位成本、預設製餐時間、近 30 天實際平均出餐時間與樣本數
+    （學生端的 /stores/{id}/menu 不會回傳這些）。"""
     get_store_or_404(store_id, session)
-    return session.exec(select(MenuItem).where(MenuItem.store_id == store_id).order_by(MenuItem.id)).all()
+    return menu_admin_rows(session, store_id)
 
 
 @router.patch("/menu/{item_id}/cost", response_model=MenuItemAdmin)
 def set_item_cost(store_id: int, item_id: int, data: MenuItemCostUpdate, session: Session = Depends(get_session)):
     """設定（或清除）某個品項的單位成本。"""
-    get_store_or_404(store_id, session)
-    item = session.get(MenuItem, item_id)
-    if item is None or item.store_id != store_id:
-        raise HTTPException(status_code=404, detail="這家店沒有這個品項")
+    item = get_store_item_or_404(store_id, item_id, session)
     item.unit_cost = data.unit_cost
     session.add(item)
     session.commit()
     session.refresh(item)
-    return item
+    return menu_admin_row(session, item)
+
+
+@router.patch("/menu/{item_id}/prep", response_model=MenuItemAdmin)
+def set_item_prep(store_id: int, item_id: int, data: MenuItemPrepUpdate, session: Session = Depends(get_session)):
+    """設定（或清除）某個品項的預設製餐時間（分鐘）。設定後，含這個品項的訂單預估會用它來算。"""
+    item = get_store_item_or_404(store_id, item_id, session)
+    item.default_prep_minutes = data.default_prep_minutes
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return menu_admin_row(session, item)
 
 
 @router.get("/report", response_model=StoreReport)

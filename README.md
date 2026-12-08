@@ -12,6 +12,7 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - ⭐ Points: +5 per picked-up order that has a mobile number, +3 for the early/late feedback (once per order). 15 points = NT$5 off. Points and “my orders” are keyed by phone. The **☰** menu in the header has **Account** (name and mobile, editable or clearable), **Points**, and **Orders**
 - 🌙 The student app has **Light / Dark / System** appearance under ⚙️ (saved in the browser; default follows the device). The store app stays light
 - 📊 **Shop reports** (`#reports`): today / this month / this year (or pick a day, month, year): orders, revenue, cost, profit and margin, a revenue chart (by hour / day / month), a **pie chart of each item's share** (toggle revenue / quantity / profit; tiny slices are grouped as Other), a sortable per-item table, and CSV export in the browser. Each menu item can have a **unit cost** (`#costs`); items without a cost still count toward revenue but are left out of profit (and out of the profit pie) and flagged "No cost set". Only **picked-up** orders count. 🔒 This data stays in the shop's own database and is never sent to Queueless; costs are never exposed by the student API
+- ⏲️ **Item prep time** (「⚙️ 品項設定」, same page as costs): each menu item can have a **default prep time** in minutes, which becomes the basis for wait and ready-time estimates (see below). Next to it the page shows the item's **30-day average actual prep time**, measured from when the shop accepts and starts the order (`started_at`) to 「做好了」 (`ready_at`), with the number of orders it is based on, and a **「套用平均」** button that rounds the average and copies it into the default. A multi-item order counts its whole duration once for each item in it
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering and set minutes per order
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the header. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with **name + Taiwan mobile number** (not a student ID)
 
@@ -37,8 +38,8 @@ queueless/
 │   │   ├── reports.py     Shop sales reports (day / month / year totals, items, series)
 │   │   └── routers/
 │   │       ├── student.py Student-side API
-│   │       └── store.py   Store-side API (counter, board, costs, reports)
-│   ├── seed.py            Sample data (13 real NCCU-area shops, with demo menus/orders and costs)
+│   │       └── store.py   Store-side API (counter, board, item settings, reports)
+│   ├── seed.py            Sample data (13 real NCCU-area shops, with demo menus/orders, costs and item prep times)
 │   └── requirements.txt   Python dependencies
 ├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5173
 └── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5174
@@ -68,9 +69,9 @@ queueless/
 ### How is the wait estimated? (`backend/app/services.py`)
 
 1. **Queue**: the shop's unfinished orders (ordered + preparing), **online and counter together**.
-2. **Minutes per order**: the shop's own setting (default `DEFAULT_PREP_MINUTES` in `config.py`). Once the shop has at least 3 recent orders with real timestamps (start → done), the setting is averaged with the median actual prep time, kept within 0.5–2× the setting.
-3. **Shop wait = 1 × 2**, mapped to a color: **under 10 min green, 10–20 yellow, over 20 red**. Only the number queue is used. Student feedback is never an input to the traffic light.
-4. **One order**: orders ahead = unfinished orders placed before it; minutes left ≈ (orders ahead + this one) × minutes per order (less if it is already being prepared).
+2. **Minutes per order**: each unfinished order takes its own prep minutes. If the items in that order have a **default prep time** (「⚙️ 品項設定」), the order uses the **slowest** of them (items are made at the same time; quantity does not multiply it). Items without a default use the shop's own "minutes per order" setting (default `DEFAULT_PREP_MINUTES` in `config.py`). Once the shop has at least 3 recent orders with real timestamps (start → done), that setting is averaged with the median actual prep time, kept within 0.5–2× the setting. If no item has a default, every order uses the shop setting, exactly as before.
+3. **Shop wait = the sum of 2 over the unfinished orders**, mapped to a color: **under 10 min green, 10–20 yellow, over 20 red**. Only the number queue is used. Student feedback is never an input to the traffic light.
+4. **One order**: orders ahead = unfinished orders placed before it; minutes left ≈ the prep minutes of the orders ahead + this order's own prep minutes (less if it is already being prepared).
 5. **Early/late feedback calibration**: once a shop has at least 3 recent feedback entries, the median "earlier/later by N minutes" shifts the **ready-time estimate of individual orders** (capped at ±10 min). The shop's traffic light is unchanged.
 
 All of these numbers live in `backend/app/config.py` and can be tuned.
@@ -143,7 +144,7 @@ Open <http://localhost:5174> and pick a store in the top-right corner.
 4. Press 「開始製作」 on the student's order → a yellow **Order accepted — preparing** toast slides down. Then press 「做好了（叫號）」 → it is replaced by a red **Your order is ready!** toast (auto-dismisses after about 6 seconds). The order page shows a yellow banner and a 「我已取餐」 button, and the number appears on 「📣 叫號螢幕」. Either the student or the store can press 「我已取餐 / 已取餐」 (whichever is first counts) → +5 points if a mobile number was given. The number then leaves the calling screen.
 5. On the student's order page, choose 晚 (or 早 / 準時), pick minutes from the dropdown if needed, then 送出 → +3 points; or tap 不回報 to skip. The store sees updated accuracy stats (skipped answers are ignored). After feedback or Skip, the order leaves the home screen and appears under ☰ → Orders in **Order history**
 6. Tap ⚙️ in either app to switch between 繁體中文 and English. In the student app, ⚙️ also has Light / Dark / System appearance
-7. Store app → 「📊 營業報表」: today's / this month's / this year's orders, revenue, cost and profit, a bar chart, a **pie chart of item share**, and CSV export. 「💲 成本設定」 is next to it. All of this stays on the shop's own machine
+7. Store app → 「📊 營業報表」: today's / this month's / this year's orders, revenue, cost and profit, a bar chart, a **pie chart of item share**, and CSV export. 「⚙️ 品項設定」 is next to it: unit cost, plus a **default prep time** per item and its **30-day average actual prep time** (accepted/started → done) with a 「套用平均」 button. All of this stays on the shop's own machine
 
 ### Other useful commands
 
@@ -180,8 +181,9 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |
 | PATCH | `/store/{id}/open` | Pause / resume ordering |
 | PATCH | `/store/{id}/prep` | Set minutes per order |
-| GET | `/store/{id}/menu` | Shop-side menu including `unit_cost` (the student `/stores/{id}/menu` never includes cost) |
+| GET | `/store/{id}/menu` | Shop-side menu including `unit_cost`, `default_prep_minutes`, and `avg_prep_minutes_30d` + `prep_sample_count` (the student `/stores/{id}/menu` never includes these) |
 | PATCH | `/store/{id}/menu/{item_id}/cost` | Set or clear an item's unit cost: `{"unit_cost": 58}` / `{"unit_cost": null}` |
+| PATCH | `/store/{id}/menu/{item_id}/prep` | Set or clear an item's default prep time in minutes (1–120): `{"default_prep_minutes": 4}` / `{"default_prep_minutes": null}` |
 | GET | `/store/{id}/report?period=day\|month\|year&date=` | Revenue / cost / profit report (`date` = `YYYY-MM-DD` / `YYYY-MM` / `YYYY`, default = current) |
 | GET | `/store/{id}/orders` | Store order board (online + counter) |
 | POST | `/store/{id}/orders` | Counter order (name and mobile both optional; points accrue if a mobile number is given) |

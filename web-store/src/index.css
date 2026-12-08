@@ -178,3 +178,10 @@ section { padding: 0 20px 24px; }
 .pie-legend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pie-legend-meta { color: #6b7280; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.85rem; }
 .pie-empty { min-height: 180px; display: flex; align-items: center; justify-content: center; color: #6b7280; font-weight: 600; }
+
+/* 品項設定：預設製餐時間與近 30 天平均 */
+.table-scroll { overflow-x: auto; }
+.prep-input input { width: 80px; }
+.avg-prep .small { font-size: 0.8rem; }
+.apply-avg { font-size: 0.85rem; margin-top: 2px; white-space: nowrap; }
+.apply-avg:disabled { color: #8a94a3; text-decoration: none; cursor: default; }

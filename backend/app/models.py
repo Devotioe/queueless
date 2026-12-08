@@ -105,6 +105,8 @@ class MenuItem(SQLModel, table=True):
     is_available: bool = True
     # 單位成本（新台幣）：店家自己設定，只在店家端 / 報表使用；學生端 API 不會回傳。None = 還沒設定
     unit_cost: int | None = None
+    # 預設製餐時間（分鐘）：店家自己設定，作為「這一單要做幾分鐘」的預估依據。None = 還沒設定 → 用店家的每單分鐘
+    default_prep_minutes: int | None = None
 
     store: Store | None = Relationship(back_populates="menu_items")
 
@@ -268,9 +270,18 @@ class MenuItemRead(SQLModel):
 
 
 class MenuItemAdmin(MenuItemRead):
-    """店家端看到的菜單：多了單位成本（None = 未設定）。"""
+    """店家端看到的菜單：多了單位成本、預設製餐時間，以及近 30 天實際平均出餐時間（None = 未設定 / 沒有資料）。"""
 
     unit_cost: int | None
+    default_prep_minutes: int | None = None
+    avg_prep_minutes_30d: float | None = None  # 近 30 天實際平均（接單開始製作 → 做好了），一位小數
+    prep_sample_count: int = 0  # 平均用了幾張訂單
+
+
+class MenuItemPrepUpdate(SQLModel):
+    """店家設定某個品項的預設製餐時間（分鐘）；None 表示清除（未設定 → 預估改用店家的每單分鐘）。"""
+
+    default_prep_minutes: int | None = Field(default=None, ge=1, le=120)
 
 
 class MenuItemCostUpdate(SQLModel):
