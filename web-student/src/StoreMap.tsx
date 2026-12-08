@@ -23,7 +23,6 @@ const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
 // 暗色模式：一樣用 OpenStreetMap 圖磚，只把「圖磚那一層」用 CSS 反轉成深色（.map-dark），標記和 popup 不受影響
 
-// 兩個標記的中心距離小於這個像素數，就視為疊在一起 → 合成一個標記
 const FIT_PADDING: L.PointTuple = [32, 32]
 
 const statusOf = (s: Store): Status => (s.is_open ? s.crowd_level : 'closed')
