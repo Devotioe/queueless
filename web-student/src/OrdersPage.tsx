@@ -1,4 +1,5 @@
 import { formatDateTime, formatNumber, normalizePhone } from './api'
+import { AUTH_ENABLED, signIn, useUser } from './auth'
 import { useI18n } from './i18n'
 import { isFinishedOrder, type MyOrder } from './App'
 
@@ -34,7 +35,9 @@ export default function OrdersPage({ phone, myOrders, onSelectOrder, onGoAccount
   const { t } = useI18n()
   const active = myOrders.filter((o) => !isFinishedOrder(o))
   const history = myOrders.filter((o) => isFinishedOrder(o))
-  const hasPhone = Boolean(normalizePhone(phone))
+  const user = useUser()
+  // 啟用登入時以登入的帳號為準；沒啟用時用手機號碼
+  const hasAccount = AUTH_ENABLED ? Boolean(user) : Boolean(normalizePhone(phone))
 
   return (
     <section>
@@ -42,15 +45,15 @@ export default function OrdersPage({ phone, myOrders, onSelectOrder, onGoAccount
         {t('back')}
       </button>
       <h2>{t('myOrders')}</h2>
-      {!hasPhone && myOrders.length === 0 && (
+      {!hasAccount && myOrders.length === 0 && (
         <>
-          <p className="muted">{t('enterPhoneForOrders')}</p>
-          <button type="button" className="primary" onClick={onGoAccount}>
-            {t('goAccount')}
+          <p className="muted">{t(AUTH_ENABLED ? 'signInForOrders' : 'enterPhoneForOrders')}</p>
+          <button type="button" className="primary" onClick={AUTH_ENABLED ? () => signIn() : onGoAccount}>
+            {t(AUTH_ENABLED ? 'signIn' : 'goAccount')}
           </button>
         </>
       )}
-      {(hasPhone || myOrders.length > 0) && (
+      {(hasAccount || myOrders.length > 0) && (
         <>
           {active.length > 0 ? (
             active.map((o) => <OrderRow key={o.id} order={o} onClick={() => onSelectOrder(o.id)} />)
