@@ -16,6 +16,7 @@ deno.lock
 # 環境變數（可能有密碼，不要上傳）
 .env
 .env.local
+.env.supabase
 
 # 系統 / 編輯器
 .DS_Store

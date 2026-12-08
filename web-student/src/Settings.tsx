@@ -1,11 +1,13 @@
 import { useState } from 'react'
+import { AUTH_ENABLED, signIn, signOut, useUser } from './auth'
 import { useI18n, type Lang } from './i18n'
 import { useTheme, type ThemePref } from './theme'
 
-// 右上角的齒輪：打開一個小面板，可設定語言和外觀（淺色 / 暗色 / 跟隨系統）
+// 右上角的齒輪：打開一個小面板，可設定語言和外觀（淺色 / 暗色 / 跟隨系統）；啟用登入時還有「帳號」（登入 / 登出）
 export default function Settings() {
   const { lang, setLang, t } = useI18n()
   const { pref, setPref } = useTheme()
+  const user = useUser()
   const [open, setOpen] = useState(false)
   const languages: { value: Lang; label: string }[] = [
     { value: 'zh-TW', label: '繁體中文' },
@@ -37,6 +39,15 @@ export default function Settings() {
               {o.label}
             </label>
           ))}
+          {AUTH_ENABLED && (
+            <>
+              <div className="settings-title settings-title-gap">{t('account')}</div>
+              {user && <div className="settings-option">{user.email}</div>}
+              <button className="settings-close" onClick={() => (user ? signOut() : signIn())}>
+                {user ? t('signOut') : t('signIn')}
+              </button>
+            </>
+          )}
           <button className="settings-close" onClick={() => setOpen(false)}>
             {t('close')}
           </button>

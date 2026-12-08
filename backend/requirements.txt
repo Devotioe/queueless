@@ -2,3 +2,5 @@
 fastapi==0.165.0        # Web 框架：幫我們把 Python 函式變成 HTTP API
 uvicorn[standard]==0.54.0  # 伺服器：真正負責「接收網路請求」並交給 FastAPI
 sqlmodel==0.0.50        # 資料庫工具：用 Python class 描述資料表（底層是 SQLAlchemy + Pydantic）
+psycopg[binary]==3.3.9  # PostgreSQL 驅動程式：部署到雲端（Supabase）時才會用到，本機 SQLite 不需要
+pyjwt[crypto]==2.15.1    # 驗證 Supabase 登入後給的 JWT（只在設定 SUPABASE_URL 時用到）

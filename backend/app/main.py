@@ -54,6 +54,7 @@ app.add_middleware(
 # 把學生端和店家端的 API 掛上來
 app.include_router(student.router)
 app.include_router(store.router)
+app.include_router(store.account_router)
 
 
 @app.get("/health", tags=["系統"])

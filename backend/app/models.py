@@ -18,8 +18,8 @@ SQLModel 的一個 class 可以同時是：
 學生取餐後可以回饋「比預估早 / 晚幾分鐘」，這只拿來校正個別訂單的預計完成時間、
 並在店家端顯示準確度，不會影響紅綠燈。
 
-TODO（之後的階段）：用學校 Google 帳號登入（@nccu.edu.tw），
-     現在先讓學生自己輸入姓名和手機號碼，完全沒有驗證，任何人都能冒用別人的號碼。
+身分：設定 SUPABASE_URL 時用政大 Google 帳號登入（見 auth.py），訂單和點數記在 email 底下；
+     沒設定時（本機 demo）學生自己輸入姓名和手機號碼，沒有驗證，任何人都能冒用別人的號碼。
 """
 
 from datetime import datetime, timezone
@@ -92,6 +92,8 @@ class Store(SQLModel, table=True):
     is_open: bool = True  # 店家可以暫停接單（線上和櫃台都不能下單）
     # 每張訂單大約要做幾分鐘（店家可以在後台調整）
     avg_prep_minutes: int = config.DEFAULT_PREP_MINUTES
+    # 店長的政大 email：啟用登入後，只有這個帳號能操作這家店（在 Supabase 的 Table Editor 填）
+    owner_email: str | None = Field(default=None, index=True)
 
     # Relationship 不是真的欄位，是讓我們可以寫 store.menu_items 直接拿到這家店的菜單
     menu_items: list["MenuItem"] = Relationship(back_populates="store")
@@ -118,9 +120,11 @@ class Order(SQLModel, table=True):
     source: OrderSource = Field(default=OrderSource.online, index=True)
     business_date: str = Field(index=True)  # 營業日（台灣時間），例如 "2026-12-02"
     pickup_number: int  # 取餐號碼：每家店每天從 1 開始
-    # 姓名、手機：線上預購必填；櫃台點餐兩者都選填（有填手機才能累積點數）
+    # 沒啟用登入時：線上預購必填姓名和手機；櫃台點餐兩者都選填（有填手機才能累積點數）
+    # 啟用登入時：線上預購的姓名和 email 來自政大 Google 帳號，不用手機
     customer_name: str | None = Field(default=None, max_length=30)
     phone: str | None = Field(default=None, index=True, max_length=20)  # 存成 09xxxxxxxx
+    email: str | None = Field(default=None, index=True)
     status: OrderStatus = Field(default=OrderStatus.pending, index=True)
     total_price: int = 0
     created_at: datetime = Field(default_factory=utc_now)
@@ -170,7 +174,9 @@ class PointEntry(SQLModel, table=True):
     """點數帳本：一行就是一次點數變動。餘額 = 所有 delta 加總。"""
 
     id: int | None = Field(default=None, primary_key=True)
-    phone: str = Field(index=True)  # 用手機號碼當點數帳本的鍵
+    # 點數帳本的鍵：登入的學生用 email，沒登入（本機 demo、櫃台客人）用手機號碼
+    phone: str | None = Field(default=None, index=True)
+    email: str | None = Field(default=None, index=True)
     delta: int  # 正數 = 加點，負數 = 扣點（之後做折抵時用）
     reason: str  # 例如 "order_completed"
     order_id: int | None = Field(default=None, foreign_key="order.id")
@@ -247,8 +253,9 @@ class PointEntryRead(SQLModel):
 
 
 class PointsSummary(SQLModel):
-    phone: str
-    phone_masked: str
+    phone: str | None
+    phone_masked: str | None
+    email: str | None
     balance: int
     discount_ntd: int  # 目前點數可以折抵多少錢
     points_per_discount: int
@@ -324,11 +331,12 @@ class OrderItemCreate(SQLModel):
 
 
 class OrderCreate(SQLModel):
-    """學生線上預購：姓名和手機必填（手機是點數和「我的訂單」的識別）。"""
+    """學生線上預購。沒啟用登入時姓名和手機必填（手機是點數和「我的訂單」的識別）；
+    啟用登入時不用填，身分來自政大 Google 帳號。"""
 
     store_id: int
-    name: str = Field(min_length=1, max_length=30)
-    phone: str = Field(min_length=1, max_length=20)
+    name: str | None = Field(default=None, max_length=30)
+    phone: str | None = Field(default=None, max_length=20)
     items: list[OrderItemCreate] = Field(min_length=1)
 
 
