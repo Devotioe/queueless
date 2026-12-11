@@ -40,6 +40,7 @@ from app.models import (
     StoreDetail,
     StoreRead,
 )
+from app.recommend import Recommendations, recommend
 from app.services import (
     active_orders,
     as_utc,
@@ -107,6 +108,22 @@ def list_stores(
     else:
         results.sort(key=lambda s: s.name)
     return results
+
+
+@router.get("/recommendations", response_model=Recommendations)
+def get_recommendations(
+    phone: str | None = Query(default=None, description="學生手機；沒給或沒有點餐紀錄就走冷啟動（人氣 + 不用等）"),
+    lat: float | None = Query(default=None, ge=-90, le=90, description="使用者緯度（選填；沒給就用政大正門當參考點）"),
+    lng: float | None = Query(default=None, ge=-180, le=180),
+    hour: int | None = Query(default=None, ge=0, le=23, description="測試 / demo 用：假裝現在是幾點（台灣時間）"),
+    session: Session = Depends(get_session),
+):
+    """為你推薦：規則式加權打分（等待、距離、時段、口味）。公式寫在 app/recommend.py 最上面。"""
+    try:
+        normalized = normalize_phone(phone)
+    except HTTPException:
+        normalized = None  # 手機格式不對就當作沒登入，走冷啟動，不要回 422
+    return recommend(session, normalized, lat, lng, hour)
 
 
 @router.get("/categories", response_model=list[str])
