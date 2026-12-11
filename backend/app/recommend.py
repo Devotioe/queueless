@@ -34,6 +34,22 @@ recommend.py —— 「為你推薦」：規則式加權打分（不是 AI 模�
 【冷啟動（沒有點餐紀錄）】只出兩排：現在不用等、大家常點（0.50·pop + 0.30·wait + 0.20·dist，等待 ≤ 15 分）。
   前端會溫和地說「你還沒有點餐紀錄，先推薦大家常點、現在又不用等的店」。
 
+═══════════════ 口味偏好（註冊小問卷，選填）═══════════════
+學生在註冊後的小問卷（或人像頁「口味偏好」）填的東西，只要有填就會帶進來。規則的細節和關鍵字在 app/preferences.py。
+
+  過濾   飲食限制（不吃辣 / 素食 / 不吃牛 / 不吃海鮮）：整家店幾乎都踩雷 → 不推薦；部分品項踩雷 → 分數 × 0.9。
+         走路距離 5 / 10 分鐘：超過 0.6 / 1.2 公里的店不推薦（15+ 不過濾；剩不到 3 家就不過濾）。
+  距離   dist 的滿分距離由 1.2 公里改成走路分鐘 × 80 公尺：5 分 = 0.4、10 分 = 0.8、15+ = 1.2 公里。
+  預算   每一排的分數 = 0.85 × 原本分數 + 0.15 × price_fit（菜單中位價落在預算區間 = 1，超出越多越低）。
+         「換換口味」排原本的 price 項直接改用預算區間。
+  口味   taste：冷啟動 = 0.7 × 是不是你喜歡的類別 + 0.3 × 人氣（取代第 1 排的 pop）；
+         有點餐紀錄 = 0.7 × 點餐口味 + 0.3 × 偏好類別。「換換口味」排偏好的類別 +0.15。
+  新的一排【符合你的喜好】（有選類別才有）：只看你喜歡的類別、等待 ≤ 25 分鐘，
+         分數 = 0.35·wait + 0.25·dist + 0.15·time + 0.25·pop（再套預算微調）。
+
+每家店可能帶小標籤 badges：fav_category（你喜歡的類別）、in_budget（在你的預算內，菜單中位價 ≤ 預算上限）、
+walkable（在你願意走的距離內）、veg_option（有素食品項）。沒填偏好的人完全不受影響。
+
 休息中的店一律不推薦（除了在「很像」那排當作「替代對象」的說明）。
 理由用代碼 + 參數回傳（reason.code / reason.params），由前端依語言翻成中文或英文。
 """
@@ -45,6 +61,16 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, SQLModel, select
 
 from app.models import MenuItem, Order, OrderItem, OrderStatus, Store, StoreRead, utc_now
+from app.preferences import (
+    HISTORY_WEIGHT,
+    PARTIAL_PENALTY,
+    PRICE_WEIGHT,
+    WALK_MIN_OPEN_STORES,
+    Prefs,
+    diet_verdict,
+    in_budget,
+    price_fit as budget_fit,
+)
 from app.services import BUSINESS_TZ, as_utc, store_to_read
 
 # 政大正門（約略）：沒有定位時當作距離的參考點
@@ -59,6 +85,7 @@ SWAP_MAX_WAIT = 15  # 替代店本身也不能太久
 SIMILAR_MIN = 0.3
 NEW_TASTE_MAX_WAIT = 15
 POPULAR_MAX_WAIT = 15
+PREF_MAX_WAIT = 25  # 「符合你的喜好」排：等超過 25 分鐘的先不推（可以和第 1 排重複，符合偏好又不用等的店兩排都會出現）
 ROW_LIMIT = 5
 
 # 早午餐 / 宵夜 / 飲料 的判斷用字（比對類別、標籤、店名）
@@ -82,10 +109,13 @@ class RecItem(SQLModel):
     distance_m: int
     score: float
     reason: Reason
+    # 偏好小標籤（有填小問卷才會有）：fav_category 你喜歡的類別 / in_budget 在你的預算內 /
+    # walkable 在你願意走的距離內 / veg_option 有素食品項
+    badges: list[str] = []
 
 
 class RecRow(SQLModel):
-    key: str  # no_wait / popular / similar / try_new
+    key: str  # no_wait / pref_match / popular / similar / try_new
     items: list[RecItem]
 
 
@@ -97,7 +127,18 @@ class RecProfile(SQLModel):
     avg_unit_price: int | None
 
 
+class PrefSummary(SQLModel):
+    """這次推薦用了哪些偏好、因此過濾掉幾家店（給畫面顯示「已依你的偏好調整」）。"""
+
+    categories: list[str]
+    budget: str | None
+    walk_minutes: int | None
+    diet: list[str]
+    filtered_out: list[str]  # 被飲食限制 / 距離過濾掉的店名
+
+
 class Recommendations(SQLModel):
+    prefs: PrefSummary | None = None
     cold_start: bool
     meal: str  # morning / lunch / afternoon / dinner / late
     hour: int
@@ -244,6 +285,7 @@ def recommend(
     lat: float | None = None,
     lng: float | None = None,
     hour: int | None = None,
+    prefs: Prefs | None = None,
 ) -> Recommendations:
     now_hour = hour if hour is not None else datetime.now(BUSINESS_TZ).hour
     meal = meal_of_hour(now_hour)
@@ -259,10 +301,70 @@ def recommend(
     pop = popularity_30d(session)
     favorites = profile.top_items()
 
+    dist_scale = (prefs.walk_scale_km if prefs else None) or DIST_SCALE_KM  # 走路分鐘 → 距離滿分的公里數
+
     def km(s: StoreRead) -> float:
         if s.latitude is None or s.longitude is None:
-            return DIST_SCALE_KM
+            return dist_scale
         return haversine_km(ref, (s.latitude, s.longitude))
+
+    def dscore(s: StoreRead) -> float:
+        return max(0.0, 1.0 - km(s) / dist_scale)
+
+    # ---- 偏好：飲食限制 / 走路距離先過濾，再用預算、類別調分數（規則見 app/preferences.py）----
+    has_veg: set[int] = set()
+    partial: set[int] = set()
+    filtered_out: list[str] = []
+    if prefs:
+        for s in list(stores.values()):
+            if not s.is_open:
+                continue
+            verdict, veg = diet_verdict(prefs.diet, store_words(s), [m.name for m in menus[s.id]])
+            if veg:
+                has_veg.add(s.id)
+            if verdict == "penalty":
+                partial.add(s.id)
+            elif verdict == "exclude":
+                filtered_out.append(s.name)
+                del stores[s.id]
+        cutoff = prefs.walk_cutoff_km
+        if cutoff is not None:
+            near = [
+                s for s in stores.values()
+                if s.is_open and s.latitude is not None and s.longitude is not None
+                and haversine_km(ref, (s.latitude, s.longitude)) <= cutoff
+            ]
+            if len(near) >= WALK_MIN_OPEN_STORES:  # 剩太少家就不過濾距離
+                for s in list(stores.values()):
+                    if s.latitude is None or s.longitude is None:
+                        continue
+                    if haversine_km(ref, (s.latitude, s.longitude)) > cutoff:
+                        filtered_out.append(s.name)
+                        del stores[s.id]
+
+    mid_price = {sid: median([m.price for m in ms]) for sid, ms in menus.items()}
+
+    def adjust(s: StoreRead, score: float, with_price: bool = True) -> float:
+        """偏好微調：有填預算 → 0.85 × 分數 + 0.15 × 價位吻合；部分品項踩到飲食限制 → × 0.9。"""
+        if prefs and prefs.budget and with_price:
+            score = (1 - PRICE_WEIGHT) * score + PRICE_WEIGHT * budget_fit(mid_price.get(s.id), prefs.budget)
+        if s.id in partial:
+            score *= PARTIAL_PENALTY
+        return score
+
+    def badges(s: StoreRead) -> list[str]:
+        out: list[str] = []
+        if not prefs:
+            return out
+        if s.category in prefs.categories:
+            out.append("fav_category")
+        if prefs.budget and in_budget(mid_price.get(s.id), prefs.budget):
+            out.append("in_budget")
+        if prefs.walk_minutes and km(s) <= dist_scale:
+            out.append("walkable")
+        if s.id in has_veg:
+            out.append("veg_option")
+        return out
 
     def sells_favorite(s: StoreRead) -> str | None:
         for fav in favorites:
@@ -271,27 +373,50 @@ def recommend(
         return None
 
     def taste(s: StoreRead) -> float:
-        return 0.6 * profile.category_share(s.category) + 0.4 * (sells_favorite(s) is not None)
+        history = 0.6 * profile.category_share(s.category) + 0.4 * (sells_favorite(s) is not None)
+        if prefs and prefs.categories:  # 有點餐紀錄時：0.7 × 點餐口味 + 0.3 × 偏好類別
+            return HISTORY_WEIGHT * history + (1 - HISTORY_WEIGHT) * (s.category in prefs.categories)
+        return history
+
+    def cold_taste(s: StoreRead) -> float:
+        """冷啟動（沒點過餐）：有選喜歡的類別就用 0.7 × 偏好類別 + 0.3 × 人氣，沒有就只看人氣。"""
+        if prefs and prefs.categories:
+            return 0.7 * (s.category in prefs.categories) + 0.3 * pop.get(s.id, 0.0)
+        return pop.get(s.id, 0.0)
 
     def make(s: StoreRead, score: float, code: str, **params: str | int | float) -> RecItem:
-        return RecItem(store=s, distance_m=round(km(s) * 1000), score=round(score, 3), reason=Reason(code=code, params=params))
+        return RecItem(store=s, distance_m=round(km(s) * 1000), score=round(score, 3), reason=Reason(code=code, params=params), badges=badges(s))
 
     open_stores = [s for s in stores.values() if s.is_open]
     rows: list[RecRow] = []
 
     # ---- 第 1 排：現在不用等 ----
-    third = (lambda s: pop.get(s.id, 0.0)) if profile.cold else taste
+    third = cold_taste if profile.cold else taste
     no_wait: list[RecItem] = []
     for s in open_stores:
         if s.estimated_wait_minutes >= NO_WAIT_MAX_MIN:
             continue
-        score = (
-            0.45 * wait_score(s.estimated_wait_minutes) + 0.20 * dist_score(km(s))
+        score = adjust(s, (
+            0.45 * wait_score(s.estimated_wait_minutes) + 0.20 * dscore(s)
             + 0.15 * time_score(s, meal) + 0.20 * third(s)
-        )
+        ))
         no_wait.append(make(s, score, "no_wait", wait=s.estimated_wait_minutes, meal=meal if time_score(s, meal) == 1.0 else ""))
     no_wait.sort(key=lambda r: -r.score)
     rows.append(RecRow(key="no_wait", items=no_wait[:ROW_LIMIT]))
+
+    # ---- 符合你的喜好（有選喜歡的類別才有）：類別是門檻，再看等待、距離、時段、人氣，預算照樣微調 ----
+    if prefs and prefs.categories:
+        matched: list[RecItem] = []
+        for s in open_stores:
+            if s.category not in prefs.categories or s.estimated_wait_minutes > PREF_MAX_WAIT:
+                continue
+            score = adjust(s, (
+                0.35 * wait_score(s.estimated_wait_minutes) + 0.25 * dscore(s)
+                + 0.15 * time_score(s, meal) + 0.25 * pop.get(s.id, 0.0)
+            ))
+            matched.append(make(s, score, "pref_match", category=s.category, wait=s.estimated_wait_minutes))
+        matched.sort(key=lambda r: -r.score)
+        rows.append(RecRow(key="pref_match", items=matched[:ROW_LIMIT]))
 
     if profile.cold:
         # ---- 冷啟動：大家常點 ----
@@ -300,7 +425,7 @@ def recommend(
         for s in open_stores:
             if s.id in shown or s.estimated_wait_minutes > POPULAR_MAX_WAIT:
                 continue
-            score = 0.50 * pop.get(s.id, 0.0) + 0.30 * wait_score(s.estimated_wait_minutes) + 0.20 * dist_score(km(s))
+            score = adjust(s, 0.50 * pop.get(s.id, 0.0) + 0.30 * wait_score(s.estimated_wait_minutes) + 0.20 * dscore(s))
             popular.append(make(s, score, "popular", wait=s.estimated_wait_minutes))
         popular.sort(key=lambda r: -r.score)
         rows.append(RecRow(key="popular", items=popular[:ROW_LIMIT]))
@@ -321,10 +446,10 @@ def recommend(
                 if sim < SIMILAR_MIN:
                     continue
                 swap = busy and L.estimated_wait_minutes - s.estimated_wait_minutes >= SWAP_GAIN_MIN and s.estimated_wait_minutes <= SWAP_MAX_WAIT
-                score = (
+                score = adjust(s, (
                     0.40 * sim * weight + 0.30 * wait_score(s.estimated_wait_minutes)
-                    + 0.15 * dist_score(km(s)) + 0.10 * time_score(s, meal) + (0.25 if swap else 0.0)
-                )
+                    + 0.15 * dscore(s) + 0.10 * time_score(s, meal) + (0.25 if swap else 0.0)
+                ))
                 shared = shared_item or max(store_keywords(L) & store_keywords(s), key=len, default=L.category)
                 if swap:
                     item = make(s, score, "similar_swap", liked=L.name, liked_wait=L.estimated_wait_minutes, shared=shared, wait=s.estimated_wait_minutes)
@@ -344,14 +469,17 @@ def recommend(
         for s in open_stores:
             if s.category in tried or s.estimated_wait_minutes > NEW_TASTE_MAX_WAIT:
                 continue
-            mid = median([m.price for m in menus[s.id]])
+            mid = mid_price.get(s.id)
             price_fit = 0.5
-            if mid and user_price:
+            if prefs and prefs.budget:  # 有填預算 → 用預算區間；沒有才用你平均點的單價
+                price_fit = budget_fit(mid, prefs.budget)
+            elif mid and user_price:
                 price_fit = max(0.0, 1.0 - abs(math.log(mid / user_price)) / math.log(2.5))
-            score = (
-                0.40 * wait_score(s.estimated_wait_minutes) + 0.20 * dist_score(km(s))
+            score = adjust(s, (
+                0.40 * wait_score(s.estimated_wait_minutes) + 0.20 * dscore(s)
                 + 0.20 * time_score(s, meal) + 0.20 * price_fit
-            )
+                + (0.15 if prefs and s.category in prefs.categories else 0.0)  # 偏好的類別還沒吃過 → 加分
+            ), with_price=False)
             item = make(s, score, "try_new", category=s.category, wait=s.estimated_wait_minutes)
             if s.category not in best_by_cat or item.score > best_by_cat[s.category].score:
                 best_by_cat[s.category] = item
@@ -359,6 +487,10 @@ def recommend(
         rows.append(RecRow(key="try_new", items=new_taste))
 
     return Recommendations(
+        prefs=PrefSummary(
+            categories=sorted(prefs.categories), budget=prefs.budget, walk_minutes=prefs.walk_minutes,
+            diet=prefs.diet, filtered_out=filtered_out,
+        ) if prefs else None,
         cold_start=profile.cold,
         meal=meal,
         hour=now_hour,

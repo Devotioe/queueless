@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import create_db_and_tables
-from app.routers import admin, auth, store, student
+from app.routers import admin, auth, preferences, store, student
 
 
 @asynccontextmanager
@@ -58,6 +58,7 @@ app.add_middleware(
 app.include_router(student.router)
 app.include_router(store.router)
 app.include_router(auth.router)  # 註冊 / 登入 / 登出
+app.include_router(preferences.router)  # 學生口味偏好（註冊小問卷）
 app.include_router(admin.router)  # 管理端（只有管理員）
 
 

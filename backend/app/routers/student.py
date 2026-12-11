@@ -44,6 +44,7 @@ from app.models import (
     StoreDetail,
     StoreRead,
 )
+from app.preferences import load_prefs
 from app.recommend import Recommendations, recommend
 from app.services import (
     active_orders,
@@ -133,7 +134,9 @@ def get_recommendations(
             normalized = normalize_phone(phone)
         except HTTPException:
             normalized = None  # 手機格式不對就走冷啟動，不要回 422
-    return recommend(session, normalized, lat, lng, hour)
+    # 學生登入了就帶入他的口味偏好（小問卷）；沒登入 / 沒填就和以前一樣
+    prefs = load_prefs(session, account.id) if account is not None and account.role == Role.student else None
+    return recommend(session, normalized, lat, lng, hour, prefs)
 
 
 @router.get("/categories", response_model=list[str])

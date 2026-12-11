@@ -206,6 +206,22 @@ class AuthSession(SQLModel, table=True):
     expires_at: datetime
 
 
+class StudentPreference(SQLModel, table=True):
+    """
+    學生的口味偏好（註冊後的小問卷 / 人像頁「口味偏好」）。一個學生帳號最多一列。
+    多選的欄位（categories、diet）用逗號存成一個字串，跟 Store.tags 一樣簡單。
+    所有欄位都可以留空（= 沒填就不影響推薦）。
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    account_id: int = Field(foreign_key="account.id", unique=True, index=True)
+    categories: str = ""  # 喜歡的店家類別（逗號分隔），例如 "麵,便當"
+    budget: str | None = None  # 一餐預算區間：under80 / 80_120 / 120_180 / over180
+    walk_minutes: int | None = None  # 願意走多久：5 / 10 / 15（15 = 15 分鐘以上）
+    diet: str = ""  # 飲食限制（逗號分隔）：no_spicy / vegetarian / no_beef / no_seafood
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
 class PointEntry(SQLModel, table=True):
     """點數帳本：一行就是一次點數變動。餘額 = 所有 delta 加總。"""
 
@@ -557,3 +573,21 @@ class AdminOverview(SQLModel):
     students_registered: int
     store_accounts: int
     top_stores: list[TopStore]  # 今天訂單數前 5 名
+
+
+class PreferenceWrite(SQLModel):
+    """PUT /preferences 的內容。全部選填；送空的就等於「什麼都不偏好」。"""
+
+    categories: list[str] = Field(default_factory=list, max_length=12)
+    budget: str | None = None
+    walk_minutes: int | None = None
+    diet: list[str] = Field(default_factory=list, max_length=8)
+
+
+class PreferenceRead(SQLModel):
+    is_set: bool  # 有沒有填過（沒填過 = 推薦完全照冷啟動 / 點餐紀錄）
+    categories: list[str]
+    budget: str | None
+    walk_minutes: int | None
+    diet: list[str]
+    updated_at: datetime | None
