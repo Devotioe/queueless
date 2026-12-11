@@ -1,13 +1,21 @@
-// StoreMap.tsx —— 學生端「地圖」：用 Leaflet + OpenStreetMap 圖磚（免費、不用 API key）把店家標在地圖上。
+// StoreMap.tsx —— 學生端「地圖」：Leaflet 負責標記與 popup，底圖是 OpenFreeMap 的向量地圖（MapLibre GL 繪製，免費、不用 API key）。
 // 標記顏色 = 紅綠燈（綠 / 黃 / 紅），休息中是灰色。
 // 同一棟樓、座標一樣的店（安九食堂 ×3、集英樓 ×2），或在目前縮放下會疊在一起的店，
 // 會合成一個「多色標記」，點開的 popup 會列出每一家店，各自有「看菜單・點餐」按鈕。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import * as maplibregl from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import '@maplibre/maplibre-gl-leaflet'
 import type { Store } from './api'
 import { useI18n } from './i18n'
 import { useTheme } from './theme'
+import { loadBasemapStyle } from './mapStyle'
+// Vite 打包後 MapLibre 找不到自己的 worker 檔，所以明確指定 worker 的網址（連同 worker 裡 import 的共用程式一起打包）
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+
+maplibregl.setWorkerUrl(workerUrl)
 
 interface Props {
   stores: Store[]
@@ -19,9 +27,12 @@ type Status = 'green' | 'yellow' | 'red' | 'closed'
 
 // 政大指南路一帶（指南路二段和校園中間），沒有店家座標時的預設中心
 const NCCU_CENTER: L.LatLngTuple = [24.9848, 121.5743]
-const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
-// 暗色模式：一樣用 OpenStreetMap 圖磚，只把「圖磚那一層」用 CSS 反轉成深色（.map-dark），標記和 popup 不受影響
+// 底圖：OpenFreeMap 的向量地圖（MapLibre GL 繪製，免費、不用 API key），透過 @maplibre/maplibre-gl-leaflet 放進 Leaflet。
+// 以 positron 樣式為底，改成中文標籤、柔和配色；暗色模式用同一樣式的深色版本（見 mapStyle.ts）。
+const OFM_ATTR =
+  '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+
+maplibregl.setWorkerUrl(workerUrl)
 
 const FIT_PADDING: L.PointTuple = [32, 32]
 
@@ -179,7 +190,8 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
   const { resolved } = useTheme()
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
-  const tilesRef = useRef<L.TileLayer | null>(null)
+  const tilesRef = useRef<L.MaplibreGL | null>(null)
+  const tilesDarkRef = useRef<boolean | null>(null)
   const markersRef = useRef<L.LayerGroup | null>(null)
   const meRef = useRef<L.CircleMarker | null>(null)
   const fittedRef = useRef(false)
@@ -244,12 +256,31 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
     }
   }, [])
 
-  // 圖磚：OpenStreetMap（暗色模式由 CSS 把圖磚層變深色）
+  // 底圖：依淺色 / 暗色切換樣式
   useEffect(() => {
     const map = mapRef.current
-    if (!map || tilesRef.current) return
-    tilesRef.current = L.tileLayer(OSM_URL, { attribution: OSM_ATTR, maxZoom: 19 }).addTo(map)
-  }, [])
+    if (!map) return
+    const dark = resolved === 'dark'
+    if (tilesRef.current && tilesDarkRef.current === dark) return
+    let cancelled = false
+    loadBasemapStyle(dark)
+      .then((style) => {
+        if (cancelled || mapRef.current !== map) return
+        if (tilesRef.current) tilesRef.current.remove()
+        tilesRef.current = L.maplibreGL({
+          style,
+          attributionControl: { customAttribution: OFM_ATTR },
+          interactive: false,
+        }).addTo(map)
+        tilesDarkRef.current = dark
+      })
+      .catch(() => {
+        // 載不到底圖樣式（例如沒網路）時，地圖仍可操作，標記和 popup 照常顯示
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [resolved])
 
   // 畫標記（店家資料、縮放、語言改變時重畫）
   useEffect(() => {
@@ -367,7 +398,7 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
     <div className="map-wrap">
       <div
         ref={containerRef}
-        className={`store-map${resolved === 'dark' ? ' map-dark' : ''}`}
+        className="store-map"
         role="region"
         aria-label={t('mapLabel')}
       />
