@@ -17,7 +17,7 @@ export default function AccountPage({ name, phone, onNameChange, onPhoneChange, 
   return (
     <section>
       <button className="link" onClick={onBack}>
-        {t('back')}
+        {t('backToMe')}
       </button>
       <h2>{t('accountTitle')}</h2>
       <p className="muted small">{t('accountHint')}</p>

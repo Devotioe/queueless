@@ -1,30 +1,16 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { formatNumber, getCategories, getStores, type CrowdLevel, type Store } from './api'
+import { getCategories, getStores, type CrowdLevel, type Store } from './api'
 import { useI18n } from './i18n'
-import { isFinishedOrder, type MyOrder } from './App'
 
-// 地圖用到 Leaflet，比較大，所以切到「地圖」時才載入（lazy）
+// 地圖用到 Leaflet + MapLibre，比較大，所以切到「地圖」分頁時才載入（lazy）
 const StoreMap = lazy(() => import('./StoreMap'))
 
-type HomeView = 'list' | 'map'
-const HOME_VIEW_KEY = 'queueless.studentHomeView'
-
-function initialHomeView(): HomeView {
-  if (window.location.hash === '#map') return 'map'
-  try {
-    return sessionStorage.getItem(HOME_VIEW_KEY) === 'map' ? 'map' : 'list'
-  } catch {
-    return 'list'
-  }
-}
-
 interface Props {
-  myOrders: MyOrder[]
+  view: 'list' | 'map' // 底部分頁：列表 或 地圖（共用同一組搜尋 / 篩選條件）
   onSelectStore: (storeId: number) => void
-  onSelectOrder: (orderId: number) => void
 }
 
-export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Props) {
+export default function StoreList({ view: homeView, onSelectStore }: Props) {
   const { t, tError } = useI18n()
   const [stores, setStores] = useState<Store[]>([])
   const [categories, setCategories] = useState<string[]>([])
@@ -36,20 +22,6 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
   const [category, setCategory] = useState('')
   const [crowd, setCrowd] = useState<CrowdLevel | ''>('')
   const [maxWait, setMaxWait] = useState<number | ''>('')
-  // 列表 / 地圖 切換（記在 sessionStorage；網址 #map 也會直接開地圖）
-  const [homeView, setHomeView] = useState<HomeView>(initialHomeView)
-  const changeHomeView = (v: HomeView) => {
-    setHomeView(v)
-    try {
-      sessionStorage.setItem(HOME_VIEW_KEY, v)
-    } catch {
-      // 無痕模式等情況不能寫入也沒關係
-    }
-    const url = window.location.pathname + window.location.search + (v === 'map' ? '#map' : '')
-    window.history.replaceState(null, '', url)
-  }
-
-  const activeOrders = myOrders.filter((o) => !isFinishedOrder(o))
 
   useEffect(() => {
     getCategories().then(setCategories).catch(() => {})
@@ -75,19 +47,6 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
 
   return (
     <section>
-      {activeOrders.length > 0 && (
-        <div className="card">
-          <h3>{t('myOrders')}</h3>
-          <div className="chips">
-            {activeOrders.map((o) => (
-              <button key={o.id} className="chip" onClick={() => onSelectOrder(o.id)}>
-                {o.store} {formatNumber(o.number)}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       <h2>{t('whereLess')}</h2>
       <p className="legend muted">
         <span><i className="dot dot-green" /> {t('legendGreen')}</span>
@@ -96,15 +55,6 @@ export default function StoreList({ myOrders, onSelectStore, onSelectOrder }: Pr
         {homeView === 'map' && <span><i className="dot dot-closed" /> {t('legendClosed')}</span>}
       </p>
       <p className="muted small explain">{t('queueExplain')}</p>
-      <div className="view-toggle" role="tablist" aria-label={t('mapLabel')}>
-        <button type="button" role="tab" aria-selected={homeView === 'list'} className={homeView === 'list' ? 'is-on' : ''} onClick={() => changeHomeView('list')}>
-          {t('viewList')}
-        </button>
-        <button type="button" role="tab" aria-selected={homeView === 'map'} className={homeView === 'map' ? 'is-on' : ''} onClick={() => changeHomeView('map')}>
-          {t('viewMap')}
-        </button>
-      </div>
-
       <div className="filters">
         <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} />
         <div className="filter-row">

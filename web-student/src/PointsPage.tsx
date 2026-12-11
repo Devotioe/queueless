@@ -37,7 +37,7 @@ export default function PointsPage({ phone, onGoAccount, onBack }: Props) {
   return (
     <section>
       <button className="link" onClick={onBack}>
-        {t('back')}
+        {t('backToMe')}
       </button>
       <h2>{t('pointsTitle')}</h2>
       {!normalized && (

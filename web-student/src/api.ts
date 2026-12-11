@@ -186,3 +186,39 @@ export const skipFeedback = (orderId: number) =>
     method: 'POST',
     body: JSON.stringify({ skipped: true }),
   })
+
+// ---- 為你推薦（規則式加權打分，公式見 backend/app/recommend.py）----
+export type RecReasonCode = 'no_wait' | 'popular' | 'similar_swap' | 'similar' | 'similar_closed' | 'try_new'
+export type RecRowKey = 'no_wait' | 'popular' | 'similar' | 'try_new'
+export type Meal = 'morning' | 'lunch' | 'afternoon' | 'dinner' | 'late'
+
+export interface RecItem {
+  store: Store
+  distance_m: number
+  score: number
+  reason: { code: RecReasonCode; params: Record<string, string | number> }
+}
+export interface RecRow {
+  key: RecRowKey
+  items: RecItem[]
+}
+export interface Recommendations {
+  cold_start: boolean
+  meal: Meal
+  hour: number
+  reference: 'user' | 'nccu_gate'
+  profile: { order_count: number; top_stores: string[]; top_categories: string[]; top_items: string[]; avg_unit_price: number | null }
+  rows: RecRow[]
+}
+
+export const getRecommendations = (opts: { phone?: string | null; lat?: number; lng?: number; hour?: number }) => {
+  const params = new URLSearchParams()
+  if (opts.phone) params.set('phone', opts.phone)
+  if (opts.lat !== undefined && opts.lng !== undefined) {
+    params.set('lat', String(opts.lat))
+    params.set('lng', String(opts.lng))
+  }
+  if (opts.hour !== undefined) params.set('hour', String(opts.hour))
+  const qs = params.toString()
+  return request<Recommendations>(`/recommendations${qs ? `?${qs}` : ''}`)
+}

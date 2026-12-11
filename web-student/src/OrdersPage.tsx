@@ -39,7 +39,7 @@ export default function OrdersPage({ phone, myOrders, onSelectOrder, onGoAccount
   return (
     <section>
       <button className="link" onClick={onBack}>
-        {t('back')}
+        {t('backToMe')}
       </button>
       <h2>{t('myOrders')}</h2>
       {!hasPhone && myOrders.length === 0 && (

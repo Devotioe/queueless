@@ -6,20 +6,17 @@ import PointsPage from './PointsPage'
 import AccountPage from './AccountPage'
 import OrdersPage from './OrdersPage'
 import ReadyToast from './ReadyToast'
-import Settings from './Settings'
-import StudentMenu from './StudentMenu'
+import ProfilePage from './ProfilePage'
+import ForYouPage from './ForYouPage'
+import ActiveOrders from './ActiveOrders'
+import TabBar from './TabBar'
+import { hrefs, navigate, tabOf, useRoute } from './route'
 import { getMyOrders, getOrder, normalizePhone, type Order, type OrderStatus } from './api'
 import { useI18n } from './i18n'
 
-// 畫面：店家列表 → 店家詳細 → 訂單狀態；右上 ☰ 可開帳號 / 點數 / 我的訂單
-// 為了保持簡單，沒有用 react-router，而是用一個 state 記住「現在在哪個畫面」
-type View =
-  | { name: 'stores' }
-  | { name: 'store'; storeId: number }
-  | { name: 'order'; orderId: number; back?: 'stores' | 'orders' }
-  | { name: 'points' }
-  | { name: 'account' }
-  | { name: 'orders' }
+// 畫面由網址 hash 決定（見 route.ts）：底部四個分頁 列表 / 地圖 / AI 推薦 / 我的，
+// 加上店家頁、訂單頁，以及「我的」底下的帳號 / 點數 / 訂單。
+// 為了保持簡單，沒有用 react-router。
 
 const NAME_KEY = 'queueless.customerName'
 const PHONE_KEY = 'queueless.phone'
@@ -70,7 +67,8 @@ export function isFinishedOrder(order: MyOrder, now = Date.now()): boolean {
 
 export default function App() {
   const { t } = useI18n()
-  const [view, setView] = useState<View>({ name: 'stores' })
+  const route = useRoute()
+  const tab = tabOf(route)
   // TODO（之後的階段）：改成學校 Google 帳號登入，現在先讓學生自己輸入姓名和手機
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [phone, setPhone] = useState(() => localStorage.getItem(PHONE_KEY) ?? '')
@@ -117,65 +115,62 @@ export default function App() {
     }
   }, [phone])
   useEffect(() => {
-    if (view.name !== 'order') document.title = t('appTitle')
-  }, [view.name, t])
+    if (route.name !== 'order') document.title = t('appTitle')
+  }, [route.name, t])
 
-  const goStores = () => setView({ name: 'stores' })
+  const goTab = () => navigate(hrefs.tab(tab))
   const rememberOrder = (order: Order) => {
     const mine = orderToMine(order)
     setMyOrders((prev) => [mine, ...prev.filter((o) => o.id !== order.id)].slice(0, 20))
   }
 
+  const activeOrders = myOrders.filter((o) => !isFinishedOrder(o))
+  // 店家菜單 / 結帳頁不顯示底部分頁列，畫面比較乾淨
+  const showTabBar = route.name !== 'store'
+  const openOrder = (orderId: number) => navigate(hrefs.order(orderId, tab))
+  const showActive = route.name === 'tab' && route.tab !== 'me'
+
   return (
-    <div className="app">
+    <div className={`app${showTabBar ? ' has-tabbar' : ''}`}>
       <header className="topbar">
-        <button className="brand" onClick={goStores}>
+        <button className="brand" onClick={() => navigate(hrefs.tab('list'))}>
           🍱 Queueless
         </button>
-        <StudentMenu
-          onAccount={() => setView({ name: 'account' })}
-          onPoints={() => setView({ name: 'points' })}
-          onOrders={() => setView({ name: 'orders' })}
-        />
-        <Settings />
       </header>
 
-      <ReadyToast
-        phone={phone}
-        myOrders={myOrders}
-        onOpenOrder={(orderId) => setView({ name: 'order', orderId, back: 'stores' })}
-      />
+      <ReadyToast phone={phone} myOrders={myOrders} onOpenOrder={openOrder} />
 
       <main>
-        {view.name === 'stores' && (
-          <StoreList
-            myOrders={myOrders}
-            onSelectStore={(storeId) => setView({ name: 'store', storeId })}
-            onSelectOrder={(orderId) => setView({ name: 'order', orderId, back: 'stores' })}
-          />
+        {showActive && <ActiveOrders myOrders={myOrders} onSelectOrder={openOrder} />}
+        {route.name === 'tab' && (route.tab === 'list' || route.tab === 'map') && (
+          <StoreList view={route.tab} onSelectStore={(storeId) => navigate(hrefs.store(storeId, route.tab))} />
         )}
-        {view.name === 'store' && (
+        {route.name === 'tab' && route.tab === 'foryou' && (
+          <ForYouPage phone={phone} onSelectStore={(storeId) => navigate(hrefs.store(storeId, 'foryou'))} />
+        )}
+        {route.name === 'tab' && route.tab === 'me' && <ProfilePage name={name} phone={phone} activeOrderCount={activeOrders.length} />}
+        {route.name === 'store' && (
           <StoreDetailPage
-            storeId={view.storeId}
+            storeId={route.storeId}
             name={name}
             phone={phone}
             onNameChange={setName}
             onPhoneChange={setPhone}
-            onBack={goStores}
+            onBack={goTab}
             onOrdered={(order) => {
               rememberOrder(order)
-              setView({ name: 'order', orderId: order.id, back: 'stores' })
+              navigate(hrefs.order(order.id, route.from))
             }}
           />
         )}
-        {view.name === 'order' && (
+        {route.name === 'order' && (
           <OrderStatusPage
-            orderId={view.orderId}
-            onBack={() => setView(view.back === 'orders' ? { name: 'orders' } : { name: 'stores' })}
+            orderId={route.orderId}
+            onBack={() => navigate(route.from === 'orders' ? hrefs.orders : hrefs.tab(route.from))}
             onOrderChange={rememberOrder}
           />
         )}
-        {view.name === 'account' && (
+        {route.name === 'account' && (
           <AccountPage
             name={name}
             phone={phone}
@@ -186,20 +181,22 @@ export default function App() {
               setPhone('')
               setMyOrders([])
             }}
-            onBack={goStores}
+            onBack={goTab}
           />
         )}
-        {view.name === 'points' && <PointsPage phone={phone} onGoAccount={() => setView({ name: 'account' })} onBack={goStores} />}
-        {view.name === 'orders' && (
+        {route.name === 'points' && <PointsPage phone={phone} onGoAccount={() => navigate(hrefs.account)} onBack={goTab} />}
+        {route.name === 'orders' && (
           <OrdersPage
             phone={phone}
             myOrders={myOrders}
-            onSelectOrder={(orderId) => setView({ name: 'order', orderId, back: 'orders' })}
-            onGoAccount={() => setView({ name: 'account' })}
-            onBack={goStores}
+            onSelectOrder={(orderId) => navigate(hrefs.order(orderId, 'orders'))}
+            onGoAccount={() => navigate(hrefs.account)}
+            onBack={goTab}
           />
         )}
       </main>
+
+      {showTabBar && <TabBar active={tab} activeOrderCount={activeOrders.length} />}
     </div>
   )
 }

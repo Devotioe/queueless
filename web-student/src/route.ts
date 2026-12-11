@@ -1,0 +1,81 @@
+// route.ts —— 很小的「網址 hash 路由」（沒有用 react-router）。
+// 網址 hash 就是畫面：
+//   #list  #map  #foryou  #me                 底部四個分頁（空白 hash = #list）
+//   #me/account  #me/points  #me/orders        「我的」底下的子頁
+//   #store/6?from=foryou                       店家頁，from = 返回時要回到哪個分頁
+//   #order/12?from=orders                      訂單頁，from = 分頁，或 orders（從「我的 → 訂單」進來）
+// 這樣重新整理、貼連結、瀏覽器的上一頁都會回到正確的畫面。
+import { useEffect, useState } from 'react'
+
+export type Tab = 'list' | 'map' | 'foryou' | 'me'
+export const TABS: Tab[] = ['list', 'map', 'foryou', 'me']
+
+export type Route =
+  | { name: 'tab'; tab: Tab }
+  | { name: 'account' }
+  | { name: 'points' }
+  | { name: 'orders' }
+  | { name: 'store'; storeId: number; from: Tab }
+  | { name: 'order'; orderId: number; from: Tab | 'orders' }
+
+const isTab = (v: string | null): v is Tab => TABS.includes(v as Tab)
+
+export function parseHash(hash: string): Route {
+  const [path, query = ''] = hash.replace(/^#/, '').split('?')
+  const from = new URLSearchParams(query).get('from')
+  const [head, rest] = path.split('/')
+  const id = Number(rest)
+  if (head === 'store' && Number.isInteger(id) && id > 0) return { name: 'store', storeId: id, from: isTab(from) ? from : 'list' }
+  if (head === 'order' && Number.isInteger(id) && id > 0) {
+    return { name: 'order', orderId: id, from: from === 'orders' ? 'orders' : isTab(from) ? from : 'list' }
+  }
+  if (head === 'me') {
+    if (rest === 'account') return { name: 'account' }
+    if (rest === 'points') return { name: 'points' }
+    if (rest === 'orders') return { name: 'orders' }
+    return { name: 'tab', tab: 'me' }
+  }
+  if (isTab(head)) return { name: 'tab', tab: head }
+  return { name: 'tab', tab: 'list' }
+}
+
+export const hrefs = {
+  tab: (tab: Tab) => `#${tab}`,
+  account: '#me/account',
+  points: '#me/points',
+  orders: '#me/orders',
+  store: (id: number, from: Tab) => `#store/${id}?from=${from}`,
+  order: (id: number, from: Tab | 'orders') => `#order/${id}?from=${from}`,
+}
+
+// 目前這個畫面「屬於」哪個底部分頁（用來亮起分頁、以及返回）
+export function tabOf(route: Route): Tab {
+  switch (route.name) {
+    case 'tab':
+      return route.tab
+    case 'store':
+      return route.from
+    case 'order':
+      return route.from === 'orders' ? 'me' : route.from
+    default:
+      return 'me'
+  }
+}
+
+export function navigate(href: string) {
+  if (window.location.hash === href) return
+  window.location.hash = href
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash))
+  useEffect(() => {
+    const onChange = () => {
+      setRoute(parseHash(window.location.hash))
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
+  return route
+}
