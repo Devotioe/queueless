@@ -4,8 +4,9 @@ routers/store.py —— 店家端會用到的 API。網址都以 /store/{store_i
 店家可以：暫停 / 開始接單、調整每單製作分鐘、在櫃台幫現場客人點餐（和線上訂單共用號碼）、
 推進訂單狀態（已下單 → 製作中 → 可取餐；「已取餐」學生或店家誰先按都算數），並看「預估準不準」的回饋統計。
 
-TODO（之後的階段）：加上店家登入驗證，確認「你真的是這家店」。
-     ⚠️ 現在任何人都能操作任何一家店，只適合開發測試。
+🔒 每一個 /store/{store_id}/... 都要登入（Authorization: Bearer <token>）：
+   店家帳號只能管自己綁定的那家店，管理員可以看任何一家；沒登入 401，別家店 403（見 app/auth.py 的 store_access）。
+   叫號螢幕用的是學生端的公開 API GET /stores/{id}/calling（只有號碼、沒有個資），所以投影不用登入。
 """
 
 from typing import Literal
@@ -13,6 +14,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
+from app.auth import store_access
 from app.database import get_session
 from app.models import (
     CounterOrderCreate,
@@ -42,7 +44,8 @@ from app.services import (
 )
 
 # prefix：這個 router 裡所有網址前面都會自動加上 /store/{store_id}
-router = APIRouter(prefix="/store/{store_id}", tags=["店家端 Store"])
+# dependencies：這個 router 底下每一個 API 都會先跑 store_access（檢查登入 + 是不是這家店）
+router = APIRouter(prefix="/store/{store_id}", tags=["店家端 Store"], dependencies=[Depends(store_access)])
 
 
 def get_store_or_404(store_id: int, session: Session) -> Store:

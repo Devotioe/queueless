@@ -8,8 +8,9 @@ APIRouter 就像一個「小型的 FastAPI」，我們把相關的 API 放在一
 【新設計】學生不再回報排隊人數。等待時間和紅綠燈完全由「號碼佇列」算出來；
 學生取餐後可以回饋「比預估早 / 晚幾分鐘」，只用來校正預計完成時間。
 
-TODO（之後的階段）：改用學校 Google 帳號登入，從登入資訊取得身分，
-     而不是相信前端送來的姓名和手機（現在任何人都能假裝是別人）。
+🔒 登入：瀏覽店家、菜單、地圖、推薦、叫號螢幕都是公開的；
+   點餐、查自己的訂單 / 點數、按已取餐、回饋都要用學生帳號登入，身分以 token 為準
+   （姓名、手機直接取自帳號，不相信前端送來的值）。
 """
 
 from typing import Literal
@@ -18,9 +19,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
 from app import config
+from app.auth import current_account, current_student, optional_account
 from app.database import get_session
 from app.phone import mask_phone, normalize_name, normalize_phone
 from app.models import (
+    Account,
     CallingBoard,
     CrowdLevel,
     MenuItem,
@@ -36,6 +39,7 @@ from app.models import (
     PointEntry,
     PointEntryRead,
     PointsSummary,
+    Role,
     Store,
     StoreDetail,
     StoreRead,
@@ -59,7 +63,7 @@ router = APIRouter(tags=["學生端 Student"])
 
 def get_store_or_404(store_id: int, session: Session) -> Store:
     store = session.get(Store, store_id)
-    if store is None:
+    if store is None or store.is_hidden:  # 被管理員隱藏的店，學生端當作不存在
         # HTTPException 會讓 FastAPI 回傳錯誤碼給前端，404 = 找不到
         raise HTTPException(status_code=404, detail="找不到這家店")
     return store
@@ -82,7 +86,7 @@ def list_stores(
     session: Session = Depends(get_session),
 ):
     """列出店家，附上預估等待時間（號碼佇列 × 每單分鐘）和紅綠燈；可以搜尋、篩選、排序。"""
-    stores = session.exec(select(Store).order_by(Store.id)).all()
+    stores = session.exec(select(Store).where(Store.is_hidden == False).order_by(Store.id)).all()  # noqa: E712
     results = [store_to_read(session, s) for s in stores]
 
     if q:
@@ -112,24 +116,30 @@ def list_stores(
 
 @router.get("/recommendations", response_model=Recommendations)
 def get_recommendations(
-    phone: str | None = Query(default=None, description="學生手機；沒給或沒有點餐紀錄就走冷啟動（人氣 + 不用等）"),
+    phone: str | None = Query(default=None, description="（只有管理員可用）指定學生手機；一般學生一律用登入帳號，沒登入就走冷啟動"),
     lat: float | None = Query(default=None, ge=-90, le=90, description="使用者緯度（選填；沒給就用政大正門當參考點）"),
     lng: float | None = Query(default=None, ge=-180, le=180),
     hour: int | None = Query(default=None, ge=0, le=23, description="測試 / demo 用：假裝現在是幾點（台灣時間）"),
     session: Session = Depends(get_session),
+    account: Account | None = Depends(optional_account),
 ):
-    """為你推薦：規則式加權打分（等待、距離、時段、口味）。公式寫在 app/recommend.py 最上面。"""
-    try:
-        normalized = normalize_phone(phone)
-    except HTTPException:
-        normalized = None  # 手機格式不對就當作沒登入，走冷啟動，不要回 422
+    """為你推薦：規則式加權打分（等待、距離、時段、口味）。公式寫在 app/recommend.py 最上面。
+    有登入學生帳號就用他的點餐紀錄；沒登入走冷啟動。別人的口味不公開，所以 phone 參數只有管理員能用。"""
+    normalized = None
+    if account is not None and account.role == Role.student:
+        normalized = account.login
+    elif account is not None and account.role == Role.admin:
+        try:
+            normalized = normalize_phone(phone)
+        except HTTPException:
+            normalized = None  # 手機格式不對就走冷啟動，不要回 422
     return recommend(session, normalized, lat, lng, hour)
 
 
 @router.get("/categories", response_model=list[str])
 def list_categories(session: Session = Depends(get_session)):
     """所有店家類別（給前端的篩選下拉選單用）。"""
-    return sorted(set(session.exec(select(Store.category)).all()))
+    return sorted(set(session.exec(select(Store.category).where(Store.is_hidden == False)).all()))  # noqa: E712
 
 
 @router.get("/stores/{store_id}", response_model=StoreDetail)
@@ -168,43 +178,66 @@ def get_calling_board(store_id: int, session: Session = Depends(get_session)):
 # ---------------------------------------------------------------------------
 
 
+def own_order_or_404(order_id: int, account: Account, session: Session) -> Order:
+    """學生只能看 / 操作自己的訂單（訂單手機 = 帳號手機）；管理員、該店的店家帳號也可以看。
+    別人的訂單一律回 404，不透露「這張單存在」。"""
+    order = session.get(Order, order_id)
+    allowed = order is not None and (
+        (account.role == Role.student and order.phone == account.login)
+        or account.role == Role.admin
+        or (account.role == Role.store and account.store_id == order.store_id)
+    )
+    if not allowed:
+        raise HTTPException(status_code=404, detail="找不到這張訂單")
+    return order
+
+
+def own_phone(phone: str, account: Account) -> str:
+    """/customers/{phone}/... 只能查自己的手機（管理員可以查任何人）。"""
+    phone = normalize_phone(phone, required=True)
+    if account.role == Role.admin or (account.role == Role.student and account.login == phone):
+        return phone
+    raise HTTPException(status_code=403, detail="只能查自己的資料")
+
+
 @router.post("/orders", response_model=OrderRead, status_code=201)
-def create_online_order(data: OrderCreate, session: Session = Depends(get_session)):
-    """學生線上點餐，回傳取餐號碼、前面幾張單、預計幾點好。姓名和手機必填。"""
+def create_online_order(
+    data: OrderCreate,
+    session: Session = Depends(get_session),
+    account: Account = Depends(current_student),
+):
+    """學生線上點餐（要登入學生帳號），回傳取餐號碼、前面幾張單、預計幾點好。姓名和手機用帳號的。"""
     store = get_store_or_404(data.store_id, session)
-    name = normalize_name(data.name, required=True)
-    phone = normalize_phone(data.phone, required=True)
-    order = create_order(session, store, OrderSource.online, name, phone, data.items)
+    name = normalize_name(account.display_name, required=True)
+    order = create_order(session, store, OrderSource.online, name, account.login, data.items)
     return order_to_read(session, order)
 
 
 @router.get("/orders/{order_id}", response_model=OrderRead)
-def get_order(order_id: int, session: Session = Depends(get_session)):
-    """查詢訂單狀態。前端每隔幾秒呼叫一次（polling），看看做好了沒。"""
-    order = session.get(Order, order_id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="找不到這張訂單")
-    return order_to_read(session, order)
+def get_order(order_id: int, session: Session = Depends(get_session), account: Account = Depends(current_account)):
+    """查詢自己的訂單狀態。前端每隔幾秒呼叫一次（polling），看看做好了沒。"""
+    return order_to_read(session, own_order_or_404(order_id, account, session))
 
 
 @router.post("/orders/{order_id}/pickup", response_model=OrderRead)
-def confirm_pickup(order_id: int, session: Session = Depends(get_session)):
+def confirm_pickup(order_id: int, session: Session = Depends(get_session), account: Account = Depends(current_student)):
     """學生自己按「我已取餐」。店家也可以在看板按「已取餐」，誰先按都算數。"""
-    order = session.get(Order, order_id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="找不到這張訂單")
+    order = own_order_or_404(order_id, account, session)
     return order_to_read(session, mark_picked_up(session, order))
 
 
 @router.post("/orders/{order_id}/feedback", response_model=OrderFeedbackResult, status_code=201)
-def give_feedback(order_id: int, data: OrderFeedbackCreate, session: Session = Depends(get_session)):
+def give_feedback(
+    order_id: int,
+    data: OrderFeedbackCreate,
+    session: Session = Depends(get_session),
+    account: Account = Depends(current_student),
+):
     """
     取餐後回饋：實際比預估早（負數）或晚（正數）幾分鐘，0 = 很準；或 skipped=True 表示不回報。
     每張訂單只能回饋或略過一次。數字只拿來校正「預計完成時間」，略過的不加點、不列入校正。
     """
-    order = session.get(Order, order_id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="找不到這張訂單")
+    order = own_order_or_404(order_id, account, session)
     if OrderStatus(order.status) != OrderStatus.picked_up:
         raise HTTPException(status_code=409, detail="取餐之後才能回饋喔")
     if session.exec(select(OrderFeedback).where(OrderFeedback.order_id == order.id)).first():
@@ -247,9 +280,9 @@ def give_feedback(order_id: int, data: OrderFeedbackCreate, session: Session = D
 
 
 @router.get("/customers/{phone}/points", response_model=PointsSummary)
-def get_points(phone: str, session: Session = Depends(get_session)):
-    """用手機號碼查詢點數餘額、可折抵金額、最近 20 筆紀錄。"""
-    phone = normalize_phone(phone, required=True)
+def get_points(phone: str, session: Session = Depends(get_session), account: Account = Depends(current_account)):
+    """查詢自己的點數餘額、可折抵金額、最近 20 筆紀錄（只能查登入帳號的手機）。"""
+    phone = own_phone(phone, account)
     balance = points_balance(session, phone)
     entries = session.exec(
         select(PointEntry).where(PointEntry.phone == phone).order_by(PointEntry.id.desc()).limit(20)
@@ -268,9 +301,9 @@ def get_points(phone: str, session: Session = Depends(get_session)):
 
 
 @router.get("/customers/{phone}/orders", response_model=list[OrderRead])
-def list_customer_orders(phone: str, session: Session = Depends(get_session)):
-    """用手機號碼查出「我的訂單」（最近 20 張，新的在前）。"""
-    phone = normalize_phone(phone, required=True)
+def list_customer_orders(phone: str, session: Session = Depends(get_session), account: Account = Depends(current_account)):
+    """「我的訂單」（最近 20 張，新的在前；只能查登入帳號的手機）。"""
+    phone = own_phone(phone, account)
     orders = session.exec(
         select(Order).where(Order.phone == phone).order_by(Order.id.desc()).limit(20)
     ).all()

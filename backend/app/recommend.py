@@ -250,7 +250,8 @@ def recommend(
     origin = (lat, lng) if lat is not None and lng is not None else None
     ref = origin or NCCU_GATE
 
-    stores = {s.id: store_to_read(session, s) for s in session.exec(select(Store)).all()}
+    # 被管理員隱藏的店不推薦
+    stores = {s.id: store_to_read(session, s) for s in session.exec(select(Store).where(Store.is_hidden == False)).all()}  # noqa: E712
     menus: dict[int, list[MenuItem]] = defaultdict(list)
     for m in session.exec(select(MenuItem).where(MenuItem.is_available == True)).all():  # noqa: E712
         menus[m.store_id].append(m)

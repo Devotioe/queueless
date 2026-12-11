@@ -45,6 +45,9 @@ from app.models import (
     MenuItem, Order, OrderFeedback, OrderItem, OrderSource, OrderStatus, PointEntry, Store, utc_now,
 )
 from app.services import BUSINESS_TZ, business_date
+from app.demo_accounts import (
+    ADMIN_LOGIN, ADMIN_PASSWORD, DEMO_STUDENT_PASSWORD, STORE_PASSWORD, create_demo_accounts,
+)
 
 # 店名、位置為政大周邊真實商家；菜單盡量依公開資料，標「示範價」者僅供 demo。
 # queue = (今天已取餐, 可取餐, 製作中, 已下單, [取餐後回饋：早(-)/晚(+)幾分鐘])
@@ -453,7 +456,10 @@ def seed() -> None:
                 f"種子資料不可掛在 {DEMO_STUDENT_NAME} / {DEMO_STUDENT_PHONE} 名下"
                 f"（訂單 {len(leftover_orders)}、點數 {len(leftover_points)}）"
             )
+        account_count = create_demo_accounts(session)
     print(f"已建立 {len(SAMPLE_STORES)} 家範例店家、{order_count} 張範例訂單 ✅")
+    print(f"已建立 {account_count} 個 demo 帳號：管理員 {ADMIN_LOGIN} / {ADMIN_PASSWORD}、"
+          f"店家 store<店家 id> / {STORE_PASSWORD}（大隻佬食堂 = store6）、學生 {DEMO_STUDENT_PHONE} / {DEMO_STUDENT_PASSWORD}")
     print(f"課堂 demo 學生（{DEMO_STUDENT_NAME} / {DEMO_STUDENT_PHONE}）沒有種子訂單，點數從 0 開始")
 
 

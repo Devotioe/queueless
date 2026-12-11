@@ -89,6 +89,8 @@ class Store(SQLModel, table=True):
     longitude: float | None = None
     description: str = ""
     is_open: bool = True  # 店家可以暫停接單（線上和櫃台都不能下單）
+    # 管理員可以把店家「隱藏」：學生端的列表、地圖、推薦都看不到（例如還在準備、或已歇業）
+    is_hidden: bool = False
     # 舊的店家「每單分鐘」設定：已不再使用（等待時間改用品項製餐時間），保留欄位避免改舊資料庫
     avg_prep_minutes: int = 3
 
@@ -165,6 +167,40 @@ class OrderFeedback(SQLModel, table=True):
     skipped: bool = False
     points_awarded: int = 0
     created_at: datetime = Field(default_factory=utc_now, index=True)
+
+
+class Role(str, Enum):
+    """帳號角色：student 學生（用手機登入）、store 店家（綁一家店）、admin 管理員。"""
+
+    student = "student"
+    store = "store"
+    admin = "admin"
+
+
+class Account(SQLModel, table=True):
+    """
+    登入帳號。學生的 login 是手機號碼（09xxxxxxxx，同時也是訂單 / 點數的識別），
+    店家和管理員的 login 是帳號名稱（小寫英數）。密碼只存雜湊（PBKDF2-SHA256 + 隨機 salt），絕不存明碼。
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    role: Role = Field(default=Role.student, index=True)
+    login: str = Field(unique=True, index=True, max_length=40)
+    display_name: str = Field(max_length=30)
+    password_hash: str
+    store_id: int | None = Field(default=None, foreign_key="store.id", index=True)  # 只有店家帳號有
+    is_active: bool = True
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class AuthSession(SQLModel, table=True):
+    """登入工作階段：登入成功發一個隨機 token 給前端；資料庫只存 token 的 SHA-256，不存 token 本身。"""
+
+    id: int | None = Field(default=None, primary_key=True)
+    token_hash: str = Field(unique=True, index=True)
+    account_id: int = Field(foreign_key="account.id", index=True)
+    created_at: datetime = Field(default_factory=utc_now)
+    expires_at: datetime
 
 
 class PointEntry(SQLModel, table=True):
@@ -334,11 +370,12 @@ class OrderItemCreate(SQLModel):
 
 
 class OrderCreate(SQLModel):
-    """學生線上預購：姓名和手機必填（手機是點數和「我的訂單」的識別）。"""
+    """學生線上預購：要先登入，姓名和手機直接用登入帳號的（手機是點數和「我的訂單」的識別）。
+    name / phone 欄位保留只是為了相容舊前端，後端會忽略。"""
 
     store_id: int
-    name: str = Field(min_length=1, max_length=30)
-    phone: str = Field(min_length=1, max_length=20)
+    name: str | None = Field(default=None, max_length=30)
+    phone: str | None = Field(default=None, max_length=20)
     items: list[OrderItemCreate] = Field(min_length=1)
 
 
@@ -408,3 +445,112 @@ class OrderStatusUpdate(SQLModel):
 
 class StoreOpenUpdate(SQLModel):
     is_open: bool
+
+
+# ===========================================================================
+# 帳號 / 登入
+# ===========================================================================
+
+
+class AccountRead(SQLModel):
+    id: int
+    role: Role
+    login: str
+    display_name: str
+    phone: str | None  # 學生帳號 = login；其他角色是 None
+    store_id: int | None
+    store_name: str | None
+    is_active: bool
+    created_at: datetime
+
+
+class RegisterRequest(SQLModel):
+    """學生自己註冊：手機 + 姓名 + 密碼。"""
+
+    phone: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=30)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class LoginRequest(SQLModel):
+    """login = 學生的手機，或店家 / 管理員的帳號名稱。
+    portal = 從哪個前端登入（student / store / admin），用來擋掉「店家帳號登入學生端」這種情況。"""
+
+    login: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=128)
+    portal: Role | None = None
+
+
+class LoginResult(SQLModel):
+    token: str
+    expires_at: datetime
+    account: AccountRead
+
+
+class PasswordChange(SQLModel):
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=1, max_length=128)
+
+
+# ---- 管理端 ----
+
+
+class AdminStoreRead(StoreRead):
+    is_hidden: bool
+    menu_item_count: int
+    today_order_count: int
+    account_count: int  # 綁這家店的店家帳號數
+
+
+class AdminStoreWrite(SQLModel):
+    """新增 / 修改店家：PATCH 時只送要改的欄位。"""
+
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    category: str | None = Field(default=None, min_length=1, max_length=20)
+    tags: list[str] | None = None
+    building: str | None = Field(default=None, max_length=40)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    description: str | None = Field(default=None, max_length=200)
+    is_open: bool | None = None
+    is_hidden: bool | None = None
+
+
+class AdminAccountCreate(SQLModel):
+    role: Role
+    login: str = Field(min_length=1, max_length=40)
+    display_name: str = Field(min_length=1, max_length=30)
+    password: str = Field(min_length=1, max_length=128)
+    store_id: int | None = None
+
+
+class AdminAccountUpdate(SQLModel):
+    role: Role | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=30)
+    store_id: int | None = None
+    is_active: bool | None = None
+
+
+class PasswordReset(SQLModel):
+    new_password: str = Field(min_length=1, max_length=128)
+
+
+class TopStore(SQLModel):
+    store_id: int
+    name: str
+    orders: int
+    revenue: int
+
+
+class AdminOverview(SQLModel):
+    business_date: str
+    today_orders: int
+    today_online_orders: int
+    today_revenue: int  # 今天已取餐訂單的營收
+    active_orders: int  # 還沒取餐（已下單 / 製作中 / 可取餐）
+    stores_total: int
+    stores_open: int
+    stores_hidden: int
+    students_registered: int
+    store_accounts: int
+    top_stores: list[TopStore]  # 今天訂單數前 5 名

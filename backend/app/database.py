@@ -50,12 +50,24 @@ def create_db_and_tables() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE menuitem ADD COLUMN default_prep_minutes INTEGER"))
 
+    # 管理端「隱藏店家」：舊庫的 store 表補上 is_hidden（預設不隱藏）。帳號 / 登入是新資料表，create_all 會自己建。
+    if "store" in inspector.get_table_names():
+        st_columns = {c["name"] for c in inspector.get_columns("store")}
+        if "is_hidden" not in st_columns:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE store ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT 0"))
+
     # create_all 不會幫現有的表加欄位；「不回報」需要 skipped 欄位，有舊庫就補上。
     if "orderfeedback" in inspector.get_table_names():
         fb_columns = {c["name"] for c in inspector.get_columns("orderfeedback")}
         if "skipped" not in fb_columns:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE orderfeedback ADD COLUMN skipped BOOLEAN NOT NULL DEFAULT 0"))
+
+    # 帳號資料表是新的：舊資料庫（--keep-data）升級後還沒有任何帳號，就補上 demo 帳號，才登得進去
+    from app.demo_accounts import ensure_demo_accounts
+
+    ensure_demo_accounts(engine)
 
 
 def get_session() -> Generator[Session, None, None]:
