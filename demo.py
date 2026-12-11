@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """demo.py —— 一鍵啟動 Queueless demo（macOS / Linux / Windows 用同一個指令）
-後端 (8000) + 學生端 (5173) + 店家端 (5174)
+後端 (8000) + 學生端 (5173) + 店家端 (5174) + 管理端 (5175)
 
 用法（在專案根目錄）：
   python demo.py              # 重設成範例資料並啟動（每次 demo 前建議這樣開）
   python demo.py --keep-data  # 不重設資料庫，沿用上次的資料（也可用 -KeepData）
   python demo.py --lan        # 允許同一個 Wi-Fi 的手機連進來（會印出手機要開的網址；也可用 -Lan）
 （Mac 如果沒有 python 這個指令，改打 python3 demo.py；Windows 也可以用 py -3 demo.py）
-按 Ctrl+C 會把三個服務一起關掉。第一次執行會自動安裝套件（需要網路）。
+按 Ctrl+C 會把四個服務一起關掉。第一次執行會自動安裝套件（需要網路）。
 需要 Python 3.10 以上與 Node.js（只用標準函式庫，不需額外安裝）。
 """
 
@@ -40,7 +40,7 @@ IS_WINDOWS = os.name == "nt"
 ROOT = Path(__file__).resolve().parent
 BACKEND = ROOT / "backend"
 LOG_DIR = ROOT / ".demo-logs"
-BACKEND_PORT, STUDENT_PORT, STORE_PORT = 8000, 5173, 5174
+BACKEND_PORT, STUDENT_PORT, STORE_PORT, ADMIN_PORT = 8000, 5173, 5174, 5175
 DB_OLD_MSG = "資料庫是舊版格式，請在 backend/ 執行 `python seed.py` 重建（或直接重跑 `python demo.py`，不要加 --keep-data）"
 
 children = []  # [(name, Popen)]
@@ -307,7 +307,7 @@ def main():
     if not npm:
         fail("❌ 找不到 npm，請先安裝（隨 Node.js 一起安裝）")
 
-    for port in (BACKEND_PORT, STUDENT_PORT, STORE_PORT):
+    for port in (BACKEND_PORT, STUDENT_PORT, STORE_PORT, ADMIN_PORT):
         if port_busy(port):
             fail(f"❌ port {port} 已經有程式在用了（可能是上次的 demo 還沒關）。請先關掉它再重跑。")
 
@@ -335,7 +335,7 @@ def main():
         if rc != 0:
             fail("❌ 後端套件安裝失敗，請確認網路連線後重跑")
 
-    for app in ("web-student", "web-store"):
+    for app in ("web-student", "web-store", "web-admin"):
         app_dir = ROOT / app
         if not (app_dir / "node_modules").is_dir():
             say(f"📦 安裝 {app} 套件…")
@@ -357,27 +357,34 @@ def main():
     elif check_old_schema(vpy):
         fail(f"❌ {DB_OLD_MSG}")
 
-    # ---------- 3. 啟動三個服務 ----------
+    # ---------- 3. 啟動四個服務 ----------
     uvicorn_host = "0.0.0.0" if lan else "localhost"
     host_args = ["--host"] if lan else []
     spawn("後端", [str(vpy), "-m", "uvicorn", "app.main:app", "--host", uvicorn_host, "--port", str(BACKEND_PORT)],
           BACKEND, "backend.log")
     spawn("學生端", [npm, "run", "dev", "--"] + host_args, ROOT / "web-student", "web-student.log")
     spawn("店家端", [npm, "run", "dev", "--"] + host_args, ROOT / "web-store", "web-store.log")
+    spawn("管理端", [npm, "run", "dev", "--"] + host_args, ROOT / "web-admin", "web-admin.log")
 
     wait_for("後端", f"http://127.0.0.1:{BACKEND_PORT}/docs")
     wait_for("學生端", f"http://localhost:{STUDENT_PORT}")
     wait_for("店家端", f"http://localhost:{STORE_PORT}")
+    wait_for("管理端", f"http://localhost:{ADMIN_PORT}")
 
     ip = lan_ip() if lan else ""
     say()
     say("✅ Queueless demo 已啟動")
     say(f"   🎓 學生端  http://localhost:{STUDENT_PORT}   （建議用瀏覽器開發者工具切成手機寬度，或直接用手機）")
-    say(f"   🏪 店家端  http://localhost:{STORE_PORT}/?store=6#board   （櫃台點餐 / 訂單看板，投影在另一個視窗 / 平板）")
-    say(f"   📣 叫號螢幕 http://localhost:{STORE_PORT}/?store=6#calling （大隻佬食堂）")
+    say(f"   🏪 店家端  http://localhost:{STORE_PORT}/#board   （櫃台點餐 / 訂單看板 / 報表，要登入）")
+    say(f"   📣 叫號螢幕 http://localhost:{STORE_PORT}/?store=6#calling （大隻佬食堂，不用登入，可直接投影）")
+    say(f"   🛠️  管理端  http://localhost:{ADMIN_PORT}   （總覽 / 店家管理 / 帳號管理）")
     say(f"   ⚙️  API 文件 http://localhost:{BACKEND_PORT}/docs")
     if ip:
-        say(f"   📱 手機（同一個 Wi-Fi）學生端 http://{ip}:{STUDENT_PORT}　店家端 http://{ip}:{STORE_PORT}")
+        say(f"   📱 手機（同一個 Wi-Fi）學生端 http://{ip}:{STUDENT_PORT}　店家端 http://{ip}:{STORE_PORT}　管理端 http://{ip}:{ADMIN_PORT}")
+    say("   🔑 demo 帳號（課堂等級登入，走一般 HTTP，別用真實密碼）：")
+    say("      學生  0912-345-678 / demo1234（陳小美，沒有任何訂單）")
+    say("      店家  store6 / store123（大隻佬食堂；其他店是 store<店家編號> / store123）")
+    say("      管理員 admin / admin123")
     say(f"   📝 log 在 {LOG_DIR}{os.sep}")
     say("   按 Ctrl+C 關閉全部服務。簡報流程請看 DEMO.md")
     say()
