@@ -139,13 +139,23 @@ export function normalizePhone(raw: string): string | null {
   return /^09\d{8}$/.test(s) ? s : null
 }
 
-// 共用的請求函式：送出請求、檢查錯誤、把回應轉成 JSON
+// 共用的請求函式：送出請求（有登入就帶 token）、檢查錯誤、把回應轉成 JSON
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = loadAuth()?.token
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
   })
   if (!res.ok) {
+    // 帶了 token 卻被說沒登入 = token 過期 / 被登出（例如重新 seed、帳號被停用）→ 清掉並通知畫面回到登入
+    if (res.status === 401 && token) {
+      clearAuth()
+      window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
+    }
     let message = `${res.status} ${res.statusText}`
     try {
       const body = await res.json()
@@ -155,6 +165,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(message)
   }
+  if (res.status === 204) return null as T
   return res.json() as Promise<T>
 }
 
@@ -207,3 +218,50 @@ export const getReport = (storeId: number, period: ReportPeriod, date?: string |
   if (date) params.set('date', date)
   return request<StoreReport>(`/store/${storeId}/report?${params}`)
 }
+
+// ---- 登入（token 存在這個瀏覽器的 localStorage，每個請求帶 Authorization: Bearer <token>）----
+export type Role = 'student' | 'store' | 'admin'
+export interface Account {
+  id: number
+  role: Role
+  login: string
+  display_name: string
+  phone: string | null
+  store_id: number | null
+  store_name: string | null
+  is_active: boolean
+  created_at: string
+}
+interface LoginResult {
+  token: string
+  expires_at: string
+  account: Account
+}
+
+const AUTH_KEY = 'queueless.auth.v1'
+export const AUTH_EXPIRED_EVENT = 'queueless:auth-expired'
+
+export function loadAuth(): { token: string; account: Account } | null {
+  try {
+    const raw = localStorage.getItem(AUTH_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    return parsed && typeof parsed.token === 'string' && parsed.account ? parsed : null
+  } catch {
+    return null
+  }
+}
+export function saveAuth(token: string, account: Account) {
+  localStorage.setItem(AUTH_KEY, JSON.stringify({ token, account }))
+}
+export function clearAuth() {
+  localStorage.removeItem(AUTH_KEY)
+}
+
+export const apiLogin = (login: string, password: string, portal: Role) =>
+  request<LoginResult>('/auth/login', { method: 'POST', body: JSON.stringify({ login, password, portal }) })
+export const apiRegister = (phone: string, name: string, password: string) =>
+  request<LoginResult>('/auth/register', { method: 'POST', body: JSON.stringify({ phone, name, password }) })
+export const apiMe = () => request<Account>('/auth/me')
+export const apiLogout = () => request<null>('/auth/logout', { method: 'POST' })
+export const apiChangePassword = (oldPassword: string, newPassword: string) =>
+  request<null>('/auth/password', { method: 'POST', body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }) })

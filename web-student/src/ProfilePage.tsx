@@ -49,6 +49,11 @@ export default function ProfilePage({ name, phone, activeOrderCount }: Props) {
           <strong className="profile-name">{hasAccount ? name.trim() || t('account') : t('meGuest')}</strong>
           <div className="muted small">{normalized ? formatPhone(normalized) : t('meGuestHint')}</div>
         </div>
+        {!hasAccount && (
+          <button type="button" className="primary profile-login" onClick={() => navigate(hrefs.login('me'))}>
+            {t('loginOrRegister')}
+          </button>
+        )}
       </div>
 
       <div className="card list-card">

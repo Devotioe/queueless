@@ -6,6 +6,16 @@ export type Lang = 'zh-TW' | 'en'
 const LANG_KEY = 'queueless.lang'
 
 const zh = {
+  loginTitle: '店家登入',
+  loginHint: '用店家帳號登入，只能管理自己的店；管理員帳號可以查看任何一家店。',
+  username: '帳號',
+  password: '密碼',
+  login: '登入',
+  loggingIn: '登入中…',
+  logout: '登出',
+  adminBadge: '👑 管理員',
+  demoLoginHint: '課堂 demo：大隻佬食堂 store6 / store123（其他店 store<店家編號>），管理員 admin / admin123',
+  callingPublicHint: '叫號螢幕不用登入：直接開 ?store=6#calling 投影。',
   appTitle: 'Queueless 店家後台',
   brand: '🍱 Queueless 店家後台',
   settings: '設定',
@@ -152,6 +162,16 @@ const zh = {
 type Key = keyof typeof zh
 
 const en: Record<Key, string> = {
+  loginTitle: 'Shop login',
+  loginHint: 'Shop accounts can only manage their own shop; admin accounts can view any shop.',
+  username: 'Username',
+  password: 'Password',
+  login: 'Log in',
+  loggingIn: 'Logging in…',
+  logout: 'Log out',
+  adminBadge: '👑 Admin',
+  demoLoginHint: 'Class demo: 大隻佬食堂 store6 / store123 (other shops store<shop id>), admin admin / admin123',
+  callingPublicHint: 'The calling screen needs no login: open ?store=6#calling on the projector.',
   appTitle: 'Queueless — Shop',
   brand: '🍱 Queueless Shop',
   settings: 'Settings',
@@ -292,6 +312,12 @@ const en: Record<Key, string> = {
 
 // 後端錯誤訊息是中文，英文模式下翻成英文（找不到就原樣顯示）
 const ERRORS_EN: Record<string, string> = {
+  請先登入: 'Please log in first',
+  '登入已過期，請重新登入': 'Your session expired — please log in again',
+  帳號或密碼錯誤: 'Wrong username or password',
+  這個帳號已被停用: 'This account has been disabled',
+  '這裡是店家端，請用店家帳號登入': 'This is the shop app — log in with a shop account',
+  這個帳號不能管理這家店: 'This account cannot manage this shop',
   這家店目前暫停接單: 'This shop has paused ordering',
   找不到這家店: 'Shop not found',
   這家店沒有這張訂單: 'This order does not belong to this shop',

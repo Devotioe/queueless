@@ -1,21 +1,20 @@
 import { useEffect, useState } from 'react'
-import { createOrder, getMenu, normalizePhone, type MenuItem, type Order, type Store } from './api'
+import { createOrder, formatPhone, getMenu, type MenuItem, type Order, type Store } from './api'
+import { useAuth } from './auth'
+import { hrefs, navigate } from './route'
 import { useI18n } from './i18n'
 
 interface Props {
   store: Store
-  name: string
-  phone: string
-  onNameChange: (name: string) => void
-  onPhoneChange: (phone: string) => void
   onOrdered: (order: Order) => void
 }
 
 const POINTS_PER_ORDER = 5 // 跟後端 config.POINTS_PER_ORDER 一樣，只是顯示用
 
-// 線上點餐：選餐點 → 輸入姓名和手機 → 送出，後端會給一個取餐號碼（跟現場櫃台同一組號碼）
-export default function OrderSection({ store, name, phone, onNameChange, onPhoneChange, onOrdered }: Props) {
+// 線上點餐：選餐點 → 送出（要先登入，姓名和手機用帳號的），後端會給一個取餐號碼（跟現場櫃台同一組號碼）
+export default function OrderSection({ store, onOrdered }: Props) {
   const { t, tError } = useI18n()
+  const { account } = useAuth()
   const [menu, setMenu] = useState<MenuItem[]>([])
   // 購物車：key 是餐點 id，value 是數量
   const [cart, setCart] = useState<Record<number, number>>({})
@@ -45,8 +44,6 @@ export default function OrderSection({ store, name, phone, onNameChange, onPhone
     try {
       const order = await createOrder({
         store_id: store.id,
-        name: name.trim(),
-        phone,
         items: Object.entries(cart).map(([id, quantity]) => ({ menu_item_id: Number(id), quantity })),
       })
       setCart({})
@@ -83,29 +80,23 @@ export default function OrderSection({ store, name, phone, onNameChange, onPhone
           )}
         </div>
       ))}
-      <div className="grid2">
-        <label className="field">
-          {t('name')}
-          <input value={name} onChange={(e) => onNameChange(e.target.value)} placeholder={t('namePlaceholder')} maxLength={30} />
-        </label>
-        <label className="field">
-          {t('phone')}
-          <input
-            value={phone}
-            onChange={(e) => onPhoneChange(e.target.value)}
-            placeholder={t('phonePlaceholder')}
-            inputMode="tel"
-            autoComplete="tel"
-            maxLength={20}
-          />
-        </label>
-      </div>
-      {phone.trim() && !normalizePhone(phone) && <p className="error">{t('phoneInvalid')}</p>}
+      {account ? (
+        <p className="muted small order-as">
+          {t('orderingAs', { name: account.display_name, phone: account.phone ? formatPhone(account.phone) : account.login })}
+        </p>
+      ) : (
+        <div className="login-gate">
+          <p className="muted small">{t('loginToOrder')}</p>
+          <button type="button" className="secondary" onClick={() => navigate(hrefs.login(window.location.hash.replace(/^#/, '')))}>
+            {t('loginOrRegister')}
+          </button>
+        </div>
+      )}
       <p className="muted small">{t('contactHint', { n: POINTS_PER_ORDER })}</p>
       {error && <p className="error">{tError(error)}</p>}
       <button
         className="primary"
-        disabled={!store.is_open || !hasItems || !name.trim() || !normalizePhone(phone) || submitting}
+        disabled={!store.is_open || !hasItems || !account || submitting}
         onClick={submit}
       >
         {submitting ? t('submitting') : t('placeOrder', { n: total })}

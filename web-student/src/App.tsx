@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import StoreList from './StoreList'
 import StoreDetailPage from './StoreDetailPage'
 import OrderStatusPage from './OrderStatusPage'
 import PointsPage from './PointsPage'
 import AccountPage from './AccountPage'
+import LoginPage from './LoginPage'
+import { useAuth } from './auth'
 import OrdersPage from './OrdersPage'
 import ReadyToast from './ReadyToast'
 import ProfilePage from './ProfilePage'
@@ -11,15 +13,13 @@ import ForYouPage from './ForYouPage'
 import ActiveOrders from './ActiveOrders'
 import TabBar from './TabBar'
 import { hrefs, navigate, tabOf, useRoute } from './route'
-import { getMyOrders, getOrder, normalizePhone, type Order, type OrderStatus } from './api'
+import { getMyOrders, normalizePhone, type Order, type OrderStatus } from './api'
 import { useI18n } from './i18n'
 
 // 畫面由網址 hash 決定（見 route.ts）：底部四個分頁 列表 / 地圖 / AI 推薦 / 我的，
 // 加上店家頁、訂單頁，以及「我的」底下的帳號 / 點數 / 訂單。
 // 為了保持簡單，沒有用 react-router。
 
-const NAME_KEY = 'queueless.customerName'
-const PHONE_KEY = 'queueless.phone'
 const MY_ORDERS_KEY = 'queueless.myOrders.v3'
 // 取餐後若一直不回報、也不按「不回報」，過了這段時間就從「進行中」移到點餐紀錄
 export const FEEDBACK_GRACE_MS = 30 * 60 * 1000
@@ -69,17 +69,16 @@ export default function App() {
   const { t } = useI18n()
   const route = useRoute()
   const tab = tabOf(route)
-  // TODO（之後的階段）：改成學校 Google 帳號登入，現在先讓學生自己輸入姓名和手機
-  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
-  const [phone, setPhone] = useState(() => localStorage.getItem(PHONE_KEY) ?? '')
+  // 學生帳號登入（手機 + 密碼）：姓名、手機都來自登入的帳號，手機也是訂單和點數的識別
+  const { account } = useAuth()
+  const name = account?.display_name ?? ''
+  const phone = account?.phone ?? ''
   // 不從 localStorage 還原訂單列表：重跑 seed 後舊的訂單 id 可能變成別人的單。
   // 有手機就以後端為準；這一輪自己新點的單會先寫進 state。
   const [myOrders, setMyOrders] = useState<MyOrder[]>([])
-  const myOrdersRef = useRef(myOrders)
-  myOrdersRef.current = myOrders
 
-  useEffect(() => localStorage.setItem(NAME_KEY, name), [name])
-  useEffect(() => localStorage.setItem(PHONE_KEY, phone), [phone])
+  // 換帳號 / 登出：清掉這一輪記住的訂單，避免看到上一個人的單
+  useEffect(() => setMyOrders([]), [phone])
   useEffect(() => localStorage.setItem(MY_ORDERS_KEY, JSON.stringify(myOrders)), [myOrders])
   useEffect(() => {
     // 用手機號碼向後端查「我的訂單」，這樣換裝置只要記得手機就能找回
@@ -91,18 +90,7 @@ export default function App() {
         if (normalized) {
           const orders = await getMyOrders(normalized)
           if (!cancelled) setMyOrders(orders.map(orderToMine))
-          return
         }
-        const ids = myOrdersRef.current.map((o) => o.id)
-        if (ids.length === 0) return
-        const results = await Promise.allSettled(ids.map((id) => getOrder(id)))
-        if (cancelled) return
-        const fresh = new Map<number, MyOrder>()
-        for (const result of results) {
-          if (result.status === 'fulfilled') fresh.set(result.value.id, orderToMine(result.value))
-        }
-        if (fresh.size === 0) return
-        setMyOrders((prev) => prev.map((o) => fresh.get(o.id) ?? o))
       } catch {
         // 暫時連不到後端就先用本機記住的列表
       }
@@ -126,7 +114,7 @@ export default function App() {
 
   const activeOrders = myOrders.filter((o) => !isFinishedOrder(o))
   // 店家菜單 / 結帳頁不顯示底部分頁列，畫面比較乾淨
-  const showTabBar = route.name !== 'store'
+  const showTabBar = route.name !== 'store' && route.name !== 'login'
   const openOrder = (orderId: number) => navigate(hrefs.order(orderId, tab))
   const showActive = route.name === 'tab' && route.tab !== 'me'
 
@@ -152,10 +140,6 @@ export default function App() {
         {route.name === 'store' && (
           <StoreDetailPage
             storeId={route.storeId}
-            name={name}
-            phone={phone}
-            onNameChange={setName}
-            onPhoneChange={setPhone}
             onBack={goTab}
             onOrdered={(order) => {
               rememberOrder(order)
@@ -172,25 +156,21 @@ export default function App() {
         )}
         {route.name === 'account' && (
           <AccountPage
-            name={name}
-            phone={phone}
-            onNameChange={setName}
-            onPhoneChange={setPhone}
-            onClear={() => {
-              setName('')
-              setPhone('')
-              setMyOrders([])
-            }}
             onBack={goTab}
+            onLoggedOut={() => {
+              setMyOrders([])
+              navigate(hrefs.tab('me'))
+            }}
           />
         )}
-        {route.name === 'points' && <PointsPage phone={phone} onGoAccount={() => navigate(hrefs.account)} onBack={goTab} />}
+        {route.name === 'login' && <LoginPage key={route.mode} mode={route.mode} next={route.next} />}
+        {route.name === 'points' && <PointsPage phone={phone} onGoAccount={() => navigate(hrefs.login('me/points'))} onBack={goTab} />}
         {route.name === 'orders' && (
           <OrdersPage
             phone={phone}
             myOrders={myOrders}
             onSelectOrder={(orderId) => navigate(hrefs.order(orderId, 'orders'))}
-            onGoAccount={() => navigate(hrefs.account)}
+            onGoAccount={() => navigate(hrefs.login('me/orders'))}
             onBack={goTab}
           />
         )}

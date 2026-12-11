@@ -426,3 +426,20 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .foryou-how { margin: 24px 0 8px; }
 .foryou-how summary { cursor: pointer; color: var(--link); font-weight: 600; }
 .map-tab { padding-top: 14px; }
+
+/* ---- 登入 / 註冊、帳號 ---- */
+.auth-page { max-width: 420px; margin: 0 auto; }
+.auth-hero { text-align: center; margin: 18px 0 14px; }
+.auth-hero h2 { margin: 6px 0 4px; }
+.auth-logo { font-size: 2.6rem; line-height: 1; }
+.auth-switch { margin-bottom: 12px; }
+.auth-card .primary { width: 100%; margin-top: 14px; }
+.auth-demo { text-align: center; }
+.login-gate { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.login-gate p { margin: 0; flex: 1 1 180px; }
+.secondary { font: inherit; cursor: pointer; background: transparent; color: var(--link); border: 1px solid var(--link); border-radius: 999px; padding: 6px 14px; }
+.order-as { margin-top: 10px; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--divider); }
+.kv:last-of-type { border-bottom: none; }
+.profile-login { margin-left: auto; width: auto; padding: 8px 14px; white-space: nowrap; }
+.success { color: var(--success); }

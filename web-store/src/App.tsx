@@ -6,11 +6,18 @@ import OrderBoard from './OrderBoard'
 import ReportsPage from './ReportsPage'
 import Settings from './Settings'
 import StorePanel from './StorePanel'
+import LoginScreen from './LoginScreen'
+import { useAuth } from './auth'
 import { getStoreAdmin, getStores, type Store, type StoreAdmin } from './api'
 import { useI18n } from './i18n'
 
-// 目前沒有登入：店家先從下拉選單選「我是哪一家店」，選擇會記在瀏覽器裡
+// 登入後：店家帳號直接進自己的店；管理員可以用右上角的下拉選單切換任何一家店（選擇記在瀏覽器裡）。
+// 叫號螢幕 ?store=6#calling 不用登入（只顯示號碼，用的是公開 API），方便投影。
 const STORE_KEY = 'queueless.storeId'
+const urlStoreId = (): number | null => {
+  const fromUrl = new URLSearchParams(window.location.search).get('store')
+  return fromUrl && /^\d+$/.test(fromUrl) ? Number(fromUrl) : null
+}
 
 // 畫面用網址的 # 切換（#counter / #board / #calling / #reports / #costs），重新整理也會留在同一個畫面，
 // 叫號螢幕可以直接在另一個視窗開 http://localhost:5174/#calling 投影出來
@@ -21,14 +28,37 @@ const readTab = (): Tab => {
 }
 
 export default function App() {
+  const { account } = useAuth()
+  const [tab, setTab] = useState<Tab>(readTab)
+
+  useEffect(() => {
+    const onHash = () => setTab(readTab())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  // 叫號螢幕：公開、唯讀，不用登入（網址指定店家，或登入帳號的店）
+  const callingStore = urlStoreId() ?? (account?.role === 'store' ? account.store_id : null)
+  if (tab === 'calling' && callingStore !== null && !account) {
+    return <CallingScreen storeId={callingStore} onExit={() => (window.location.hash = 'board')} />
+  }
+  if (!account) return <LoginScreen />
+  return <StoreApp key={account.id} />
+}
+
+function StoreApp() {
   const { t, tError } = useI18n()
+  const { account, logout } = useAuth()
+  const isAdmin = account?.role === 'admin'
   const [stores, setStores] = useState<Store[]>([])
   const [storeId, setStoreId] = useState<number | null>(() => {
-    // 網址可以直接指定店家，例如 http://localhost:5174/?store=6#calling（投影叫號螢幕時很方便）
-    const fromUrl = new URLSearchParams(window.location.search).get('store')
-    if (fromUrl && /^\d+$/.test(fromUrl)) {
-      localStorage.setItem(STORE_KEY, fromUrl)
-      return Number(fromUrl)
+    // 店家帳號：固定是自己的店（網址的 ?store= 對店家帳號沒有作用）
+    if (!isAdmin) return account?.store_id ?? null
+    // 管理員：網址可以直接指定店家，例如 ?store=6#board，否則用上次選的
+    const fromUrl = urlStoreId()
+    if (fromUrl !== null) {
+      localStorage.setItem(STORE_KEY, String(fromUrl))
+      return fromUrl
     }
     const saved = localStorage.getItem(STORE_KEY)
     return saved ? Number(saved) : null
@@ -44,10 +74,11 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!isAdmin) return
     getStores()
       .then(setStores)
       .catch((e: Error) => setError(e.message))
-  }, [])
+  }, [isAdmin])
 
   // 每 5 秒更新一次店家狀態（等待時間、佇列、回饋統計）
   const loadAdmin = useCallback(() => {
@@ -90,14 +121,24 @@ export default function App() {
       <header className="topbar">
         <strong>{t('brand')}</strong>
         <div className="topbar-right">
-          <select value={storeId ?? ''} onChange={(e) => selectStore(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">{t('pickStore')}</option>
-            {stores.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          {isAdmin ? (
+            <select value={storeId ?? ''} onChange={(e) => selectStore(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">{t('pickStore')}</option>
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="store-badge">🏪 {account?.store_name ?? ''}</span>
+          )}
+          <span className="who" title={account?.login}>
+            {isAdmin ? t('adminBadge') : account?.login}
+          </span>
+          <button type="button" className="logout-btn" onClick={() => logout()}>
+            {t('logout')}
+          </button>
           <Settings />
         </div>
       </header>

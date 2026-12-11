@@ -2,6 +2,7 @@
 // 網址 hash 就是畫面：
 //   #list  #map  #foryou  #me                 底部四個分頁（空白 hash = #list）
 //   #me/account  #me/points  #me/orders        「我的」底下的子頁
+//   #login?next=store/6                        登入 / 註冊，成功後回到 next
 //   #store/6?from=foryou                       店家頁，from = 返回時要回到哪個分頁
 //   #order/12?from=orders                      訂單頁，from = 分頁，或 orders（從「我的 → 訂單」進來）
 // 這樣重新整理、貼連結、瀏覽器的上一頁都會回到正確的畫面。
@@ -13,6 +14,7 @@ export const TABS: Tab[] = ['list', 'map', 'foryou', 'me']
 export type Route =
   | { name: 'tab'; tab: Tab }
   | { name: 'account' }
+  | { name: 'login'; next: string; mode: 'login' | 'register' }
   | { name: 'points' }
   | { name: 'orders' }
   | { name: 'store'; storeId: number; from: Tab }
@@ -29,6 +31,10 @@ export function parseHash(hash: string): Route {
   if (head === 'order' && Number.isInteger(id) && id > 0) {
     return { name: 'order', orderId: id, from: from === 'orders' ? 'orders' : isTab(from) ? from : 'list' }
   }
+  if (head === 'login' || head === 'register') {
+    const next = new URLSearchParams(query).get('next') ?? 'me'
+    return { name: 'login', next: next.replace(/^#/, ''), mode: head }
+  }
   if (head === 'me') {
     if (rest === 'account') return { name: 'account' }
     if (rest === 'points') return { name: 'points' }
@@ -42,6 +48,8 @@ export function parseHash(hash: string): Route {
 export const hrefs = {
   tab: (tab: Tab) => `#${tab}`,
   account: '#me/account',
+  // 登入 / 註冊；next = 成功後要回去的畫面（不含 #）
+  login: (next = 'me', mode: 'login' | 'register' = 'login') => `#${mode}?next=${encodeURIComponent(next)}`,
   points: '#me/points',
   orders: '#me/orders',
   store: (id: number, from: Tab) => `#store/${id}?from=${from}`,
