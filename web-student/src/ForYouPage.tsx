@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getRecommendations, normalizePhone, type RecItem, type RecRowKey, type Recommendations } from './api'
+import { useAuth } from './auth'
 import { useI18n } from './i18n'
+import { hrefs, navigate } from './route'
 
 interface Props {
   phone: string
@@ -30,6 +32,7 @@ function Sparkle() {
 
 export default function ForYouPage({ phone, onSelectStore }: Props) {
   const { t, tError } = useI18n()
+  const { account } = useAuth()
   const [data, setData] = useState<Recommendations | null>(null)
   const [error, setError] = useState('')
   const [coords, setCoords] = useState(sessionCoords)
@@ -118,6 +121,30 @@ export default function ForYouPage({ phone, onSelectStore }: Props) {
       </div>
       {locateFailed && <p className="muted small">{t('forYouLocateFailed')}</p>}
 
+      {data?.prefs ? (
+        <div className="foryou-meta pref-summary">
+          <span className="chip-static">✨ {t('forYouPrefApplied')}</span>
+          {data.prefs.categories.slice(0, 3).map((c) => (
+            <span key={c} className="chip-static">{c}</span>
+          ))}
+          {data.prefs.budget && <span className="chip-static">{t(`budget.${data.prefs.budget}`)}</span>}
+          {data.prefs.walk_minutes && <span className="chip-static">🚶 {t(`walk.${data.prefs.walk_minutes}`)}</span>}
+          {data.prefs.diet.map((d) => (
+            <span key={d} className="chip-static">{t(`diet.${d}`)}</span>
+          ))}
+          <button type="button" className="chip" onClick={() => navigate(hrefs.preferences)}>{t('forYouPrefEdit')}</button>
+        </div>
+      ) : (
+        data && account?.role === 'student' && (
+          <div className="card soft-note pref-prompt">
+            <span>{t('forYouPrefPrompt')}</span>
+            <button type="button" className="chip" onClick={() => navigate(hrefs.preferences)}>{t('forYouPrefPromptBtn')}</button>
+          </div>
+        )
+      )}
+      {data?.prefs && data.prefs.filtered_out.length > 0 && (
+        <p className="muted small" title={data.prefs.filtered_out.join('、')}>{t('forYouPrefFiltered', { n: data.prefs.filtered_out.length })}</p>
+      )}
       {data?.cold_start && <div className="card soft-note">{t('forYouColdNote')}</div>}
       {data && !data.cold_start && likes && <p className="muted small">{t('forYouProfile', { what: likes })}</p>}
 
@@ -144,6 +171,13 @@ export default function ForYouPage({ phone, onSelectStore }: Props) {
                   </span>
                 </div>
                 <div className="muted small">📍 {s.building} · {distance(item.distance_m)}</div>
+                {item.badges.length > 0 && (
+                  <div className="rec-badges">
+                    {item.badges.map((b) => (
+                      <span key={b} className={`rec-badge rec-badge-${b}`}>{t(`badge.${b}`)}</span>
+                    ))}
+                  </div>
+                )}
                 <div className="rec-reason">
                   <Sparkle />
                   <span>{reasonText(item)}</span>

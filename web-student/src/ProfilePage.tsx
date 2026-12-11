@@ -61,6 +61,10 @@ export default function ProfilePage({ name, phone, activeOrderCount }: Props) {
           <span>{t('account')}</span>
           <Chevron />
         </button>
+        <button type="button" className="list-row" onClick={() => navigate(hrefs.preferences)}>
+          <span>{t('prefMenu')}</span>
+          <Chevron />
+        </button>
         <button type="button" className="list-row" onClick={() => navigate(hrefs.points)}>
           <span>{t('pointsMenu')}</span>
           <Chevron />

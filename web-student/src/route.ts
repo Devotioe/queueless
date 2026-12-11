@@ -1,7 +1,8 @@
 // route.ts —— 很小的「網址 hash 路由」（沒有用 react-router）。
 // 網址 hash 就是畫面：
 //   #list  #map  #foryou  #me                 底部四個分頁（空白 hash = #list）
-//   #me/account  #me/points  #me/orders        「我的」底下的子頁
+//   #me/account  #me/points  #me/orders  #me/preferences   「我的」底下的子頁
+//   #onboarding?next=me                        註冊成功後的口味小問卷（可略過），結束後回到 next
 //   #login?next=store/6                        登入 / 註冊，成功後回到 next
 //   #store/6?from=foryou                       店家頁，from = 返回時要回到哪個分頁
 //   #order/12?from=orders                      訂單頁，from = 分頁，或 orders（從「我的 → 訂單」進來）
@@ -17,6 +18,8 @@ export type Route =
   | { name: 'login'; next: string; mode: 'login' | 'register' }
   | { name: 'points' }
   | { name: 'orders' }
+  | { name: 'preferences' }
+  | { name: 'onboarding'; next: string }
   | { name: 'store'; storeId: number; from: Tab }
   | { name: 'order'; orderId: number; from: Tab | 'orders' }
 
@@ -35,10 +38,15 @@ export function parseHash(hash: string): Route {
     const next = new URLSearchParams(query).get('next') ?? 'me'
     return { name: 'login', next: next.replace(/^#/, ''), mode: head }
   }
+  if (head === 'onboarding') {
+    const next = new URLSearchParams(query).get('next') ?? 'me'
+    return { name: 'onboarding', next: next.replace(/^#/, '') }
+  }
   if (head === 'me') {
     if (rest === 'account') return { name: 'account' }
     if (rest === 'points') return { name: 'points' }
     if (rest === 'orders') return { name: 'orders' }
+    if (rest === 'preferences') return { name: 'preferences' }
     return { name: 'tab', tab: 'me' }
   }
   if (isTab(head)) return { name: 'tab', tab: head }
@@ -52,6 +60,8 @@ export const hrefs = {
   login: (next = 'me', mode: 'login' | 'register' = 'login') => `#${mode}?next=${encodeURIComponent(next)}`,
   points: '#me/points',
   orders: '#me/orders',
+  preferences: '#me/preferences',
+  onboarding: (next = 'me') => `#onboarding?next=${encodeURIComponent(next)}`,
   store: (id: number, from: Tab) => `#store/${id}?from=${from}`,
   order: (id: number, from: Tab | 'orders') => `#order/${id}?from=${from}`,
 }

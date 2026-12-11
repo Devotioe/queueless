@@ -197,9 +197,33 @@ export const skipFeedback = (orderId: number) =>
     body: JSON.stringify({ skipped: true }),
   })
 
+// ---- 口味偏好（註冊小問卷；規則見 backend/app/preferences.py）----
+export type BudgetKey = 'under80' | '80_120' | '120_180' | 'over180'
+export type WalkMinutes = 5 | 10 | 15
+export type DietKey = 'no_spicy' | 'vegetarian' | 'no_beef' | 'no_seafood'
+export const BUDGET_KEYS: BudgetKey[] = ['under80', '80_120', '120_180', 'over180']
+export const WALK_OPTIONS: WalkMinutes[] = [5, 10, 15]
+export const DIET_KEYS: DietKey[] = ['no_spicy', 'vegetarian', 'no_beef', 'no_seafood']
+
+export interface Preferences {
+  categories: string[]
+  budget: BudgetKey | null
+  walk_minutes: WalkMinutes | null
+  diet: DietKey[]
+}
+export interface PreferencesRead extends Preferences {
+  is_set: boolean
+  updated_at: string | null
+}
+
+export const getPreferences = () => request<PreferencesRead>('/preferences')
+export const putPreferences = (prefs: Preferences) => request<PreferencesRead>('/preferences', { method: 'PUT', body: JSON.stringify(prefs) })
+export const deletePreferences = () => request<void>('/preferences', { method: 'DELETE' })
+
 // ---- 為你推薦（規則式加權打分，公式見 backend/app/recommend.py）----
-export type RecReasonCode = 'no_wait' | 'popular' | 'similar_swap' | 'similar' | 'similar_closed' | 'try_new'
-export type RecRowKey = 'no_wait' | 'popular' | 'similar' | 'try_new'
+export type RecReasonCode = 'no_wait' | 'pref_match' | 'popular' | 'similar_swap' | 'similar' | 'similar_closed' | 'try_new'
+export type RecRowKey = 'no_wait' | 'pref_match' | 'popular' | 'similar' | 'try_new'
+export type RecBadge = 'fav_category' | 'in_budget' | 'walkable' | 'veg_option'
 export type Meal = 'morning' | 'lunch' | 'afternoon' | 'dinner' | 'late'
 
 export interface RecItem {
@@ -207,12 +231,14 @@ export interface RecItem {
   distance_m: number
   score: number
   reason: { code: RecReasonCode; params: Record<string, string | number> }
+  badges: RecBadge[] // 有填口味偏好才會有
 }
 export interface RecRow {
   key: RecRowKey
   items: RecItem[]
 }
 export interface Recommendations {
+  prefs: { categories: string[]; budget: BudgetKey | null; walk_minutes: WalkMinutes | null; diet: DietKey[]; filtered_out: string[] } | null
   cold_start: boolean
   meal: Meal
   hour: number

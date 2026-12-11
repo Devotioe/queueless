@@ -10,6 +10,8 @@ import OrdersPage from './OrdersPage'
 import ReadyToast from './ReadyToast'
 import ProfilePage from './ProfilePage'
 import ForYouPage from './ForYouPage'
+import OnboardingPage from './OnboardingPage'
+import PreferencesPage from './PreferencesPage'
 import ActiveOrders from './ActiveOrders'
 import TabBar from './TabBar'
 import { hrefs, navigate, tabOf, useRoute } from './route'
@@ -114,7 +116,7 @@ export default function App() {
 
   const activeOrders = myOrders.filter((o) => !isFinishedOrder(o))
   // 店家菜單 / 結帳頁不顯示底部分頁列，畫面比較乾淨
-  const showTabBar = route.name !== 'store' && route.name !== 'login'
+  const showTabBar = route.name !== 'store' && route.name !== 'login' && route.name !== 'onboarding'
   const openOrder = (orderId: number) => navigate(hrefs.order(orderId, tab))
   const showActive = route.name === 'tab' && route.tab !== 'me'
 
@@ -163,6 +165,8 @@ export default function App() {
             }}
           />
         )}
+        {route.name === 'onboarding' && <OnboardingPage next={route.next} />}
+        {route.name === 'preferences' && <PreferencesPage onBack={goTab} />}
         {route.name === 'login' && <LoginPage key={route.mode} mode={route.mode} next={route.next} />}
         {route.name === 'points' && <PointsPage phone={phone} onGoAccount={() => navigate(hrefs.login('me/points'))} onBack={goTab} />}
         {route.name === 'orders' && (

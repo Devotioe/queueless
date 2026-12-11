@@ -31,9 +31,11 @@ export default function LoginPage({ mode, next }: Props) {
       if (isRegister) {
         const result = await apiRegister(phone, name.trim(), password)
         setSession(result.token, result.account)
-      } else {
-        await login(phone, password)
+        // 新帳號先跳出口味小問卷（可以略過），結束後才回到原本要去的畫面
+        window.location.hash = hrefs.onboarding(next || 'me')
+        return
       }
+      await login(phone, password)
       window.location.hash = next || 'me'
     } catch (err) {
       setError((err as Error).message)

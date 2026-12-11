@@ -443,3 +443,37 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .kv:last-of-type { border-bottom: none; }
 .profile-login { margin-left: auto; width: auto; padding: 8px 14px; white-space: nowrap; }
 .success { color: var(--success); }
+
+/* ---- 口味偏好 / 註冊小問卷 ---- */
+.onboard { max-width: 460px; margin: 0 auto; }
+.onboard-top { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.onboard-skip { background: none; border: none; font: inherit; color: var(--link); font-weight: 600; cursor: pointer; padding: 8px 4px; }
+.onboard-progress { display: flex; gap: 6px; margin: 6px 0 4px; }
+.onboard-progress span { flex: 1; height: 5px; border-radius: 999px; background: var(--step-bg); transition: background 0.2s; }
+.onboard-progress span.is-on { background: var(--brand-soft); }
+.onboard-welcome { text-align: center; margin: 14px 0 6px; }
+.onboard-welcome h2 { margin: 6px 0 4px; }
+.onboard-card { margin-top: 12px; }
+.onboard-actions { display: flex; gap: 10px; align-items: stretch; margin-top: 4px; }
+.onboard-actions .skip, .onboard-actions .primary { margin-top: 8px; }
+.onboard-actions .skip { flex: 0 0 34%; width: auto; }
+.pref-q-title { margin: 0 0 2px; font-size: 1.15rem; }
+.pref-q-sub { margin: 0 0 12px; }
+.pref-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pref-chip {
+  font: inherit; cursor: pointer; padding: 9px 15px; border-radius: 999px; color: var(--fg);
+  border: 1.5px solid var(--border); background: var(--chip-bg); transition: background 0.15s, border-color 0.15s;
+}
+.pref-chip.is-on { border-color: var(--brand-soft); background: color-mix(in srgb, var(--brand-soft) 18%, var(--card)); font-weight: 700; }
+.pref-options { display: flex; flex-direction: column; gap: 8px; }
+.pref-option {
+  font: inherit; cursor: pointer; text-align: left; display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 13px 14px; border-radius: 12px; color: var(--fg); border: 1.5px solid var(--border); background: var(--chip-bg);
+}
+.pref-option.is-on { border-color: var(--brand-soft); background: color-mix(in srgb, var(--brand-soft) 18%, var(--card)); }
+.pref-summary { align-items: center; }
+.pref-prompt { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.rec-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rec-badge { font-size: 0.74rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--tag-bg); color: var(--tag-fg); }
+.rec-badge-in_budget { background: color-mix(in srgb, var(--brand-soft) 20%, transparent); color: var(--link); }
+.rec-badge-fav_category { background: color-mix(in srgb, #e8a33d 22%, transparent); color: var(--fg); }
