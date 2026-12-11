@@ -314,9 +314,8 @@ def recommend(
             for s in open_stores:
                 if s.id == L.id:
                     continue
-                shared_item = next(
-                    (m.name for m in menus[s.id] if any(item_matches(f, m.name) for f in favorites)), None
-                )
+                # 共同品項用「你常點的名字」（牛肉麵），不用對方菜單上的長名字（原汁牛肉麵）
+                shared_item = next((f for f in favorites if any(item_matches(f, m.name) for m in menus[s.id])), None)
                 sim = store_similarity(L, s, shared_item is not None)
                 if sim < SIMILAR_MIN:
                     continue

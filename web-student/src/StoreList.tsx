@@ -46,15 +46,15 @@ export default function StoreList({ view: homeView, onSelectStore }: Props) {
   }, [q, category, crowd, maxWait])
 
   return (
-    <section>
-      <h2>{t('whereLess')}</h2>
+    <section className={homeView === 'map' ? 'map-tab' : undefined}>
+      {homeView === 'list' && <h2>{t('whereLess')}</h2>}
       <p className="legend muted">
         <span><i className="dot dot-green" /> {t('legendGreen')}</span>
         <span><i className="dot dot-yellow" /> {t('legendYellow')}</span>
         <span><i className="dot dot-red" /> {t('legendRed')}</span>
         {homeView === 'map' && <span><i className="dot dot-closed" /> {t('legendClosed')}</span>}
       </p>
-      <p className="muted small explain">{t('queueExplain')}</p>
+      {homeView === 'list' && <p className="muted small explain">{t('queueExplain')}</p>}
       <div className="filters">
         <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} />
         <div className="filter-row">

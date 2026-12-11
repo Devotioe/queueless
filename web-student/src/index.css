@@ -425,3 +425,4 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .rec-reason svg { flex: none; margin-top: 1px; color: var(--link); }
 .foryou-how { margin: 24px 0 8px; }
 .foryou-how summary { cursor: pointer; color: var(--link); font-weight: 600; }
+.map-tab { padding-top: 14px; }
