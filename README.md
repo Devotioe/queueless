@@ -17,15 +17,17 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - 🏪 Shops use a **counter screen** (tap menu items → create order → read out the number), an **order board** (online and counter orders mixed, number first, source badge), and a projectable **calling screen** (叫號). They can also pause ordering
 - 🧭 **Bottom tab bar** (student app): four tabs, fixed to the bottom with safe-area padding, SVG line icons and a highlighted active tab (light and dark): **List** (default, `#list`), **Map** (`#map`), **AI picks** (`#foryou`, a four-point sparkle icon), and **Me** (`#me`). The header is just the title: the old ☰ menu and ⚙️ settings now live on the **Me** tab (Account, Points, Orders with the order history, plus language and Light / Dark / System). The tab is in the URL hash, so reload, deep links and the browser Back button work (`#me/account`, `#me/points`, `#me/orders`, `#store/6?from=foryou`, `#order/12`), and Back from a shop or order returns to the tab you came from. The tab bar is hidden on the shop menu / checkout page
 - ✨ **For you** (the **AI picks** tab, `GET /recommendations`): a **rule-based weighted score, not an AI model and no LLM** — easy to explain in class. It uses your own order history (categories, items, price range), each shop's current wait (system estimate) and crowd level (closed shops are never recommended), distance (your location if the browser allows it, otherwise the NCCU main gate), and time of day (morning → brunch, afternoon → drinks, late → late-night food). Rows: **No wait right now**, **Like what you usually eat** (crowd spreading: if your usual shop is busy it suggests a similar shop that is much faster, e.g. “阿關麵店 is 28 min now; 大隻佬食堂 has 牛肉麵 too, only 8 min”), and **Try something new** (categories you have not tried). Each card has a one-line reason. With no order history it falls back to **popular + short wait** and says so. Formula below
+- 🔐 **Accounts** (`/auth`): students sign up / log in with mobile + password (ordering, points and order history need a login; browsing, the map and recommendations stay public). Each **shop account** sees only its own shop in the store app; the calling screen stays public. Passwords are PBKDF2 hashes, sessions are bearer tokens.
+- 🛠️ **Admin app** (`web-admin`, port 5175): **Overview** (today's orders, revenue, active orders, open shops, registered students, busiest shops), **Shops** (add / edit / open / hide from students) and **Accounts** (filter by role, create shop accounts, reset passwords, enable / disable, change role). Bilingual with Light / Dark / System.
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the store app, or the **Me** tab in the student app. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with **name + Taiwan mobile number** (not a student ID)
 
-> ⚠️ This is an MVP (minimum viable product) with **no login**: students type their **name and Taiwan mobile number** (09xxxxxxxx) and stores pick themselves from a list. The store board shows the name and a masked number (e.g. 0912-***-678).
+> ⚠️ This is an MVP with **classroom-grade accounts**: students log in with their **Taiwan mobile number** (09xxxxxxxx) + password, each shop has its own account, and admins use a separate admin app. It all runs over plain HTTP on a local network, so do not use real passwords. The store board shows the name and a masked number (e.g. 0912-***-678).
 > School Google account login comes later (see TODO below).
 > Shop names and locations in `seed.py` are **real NCCU-area businesses**. Menu items follow published menus where we could find them; **some prices are demo estimates**. Orders, queues and feedback are **made-up sample data** for demos, not real wait times. Queue and report orders are **not** attached to the classroom demo student (陳小美 / 0912-345-678), so a fresh seed leaves that number with 0 orders and 0 points.
 
 ---
 
-## Project structure (three parts)
+## Project structure (backend + three frontends)
 
 ```
 queueless/
@@ -35,29 +37,35 @@ queueless/
 │   ├── app/
 │   │   ├── main.py        Entry point: creates the FastAPI app, sets up CORS, mounts routers
 │   │   ├── config.py      Every tunable number (crowd thresholds, fallback item prep minutes, points, feedback calibration)
-│   │   ├── database.py    SQLite database connection
+│   │   ├── database.py    SQLite database connection (+ in-place upgrades of older databases)
+│   │   ├── auth.py        Accounts: PBKDF2 password hashing, bearer-token sessions, role checks
+│   │   ├── demo_accounts.py  Demo logins (admin / store<id> / 陳小美), also added to old DBs on start
 │   │   ├── models.py      Tables & API schemas (stores, menus, orders, order feedback, points)
 │   │   ├── services.py    Business logic: pickup numbers, wait estimate, traffic light, ETA, points
 │   │   ├── reports.py     Shop sales reports (day / month / year totals, items, series)
 │   │   ├── recommend.py   「For you」 recommendation scoring (the formula is in the file header)
 │   │   └── routers/
-│   │       ├── student.py Student-side API
-│   │       └── store.py   Store-side API (counter, board, item settings, reports)
+│   │       ├── auth.py    /auth: register, login, logout, me, change password
+│   │       ├── student.py Student-side API (browsing is public; ordering/points need a student login)
+│   │       ├── store.py   Store-side API (counter, board, item settings, reports) — login + own shop only
+│   │       └── admin.py   /admin: overview, shop management, account management — admin only
 │   ├── seed.py            Sample data (19 real NCCU-area shops, with demo menus/orders, costs and item prep times)
 │   └── requirements.txt   Python dependencies
 ├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5173
-└── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5174
-                      (#counter / #board / #calling / #reports / #costs,
-                      e.g. http://localhost:5174/?store=6#calling)
+├── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5174
+│                     (#counter / #board / #calling / #reports / #costs; log in first,
+│                     except the public calling screen http://localhost:5174/?store=6#calling)
+└── web-admin/        Admin web app: React + TypeScript + Vite (desktop)  → port 5175
+                      (#overview / #stores / #accounts; admin login only)
 ```
 
-## How the three parts talk to each other
+## How the parts talk to each other
 
 ```
- Student's phone browser              Store's tablet/computer
- web-student (5173)                   web-store (5174)
-        │   HTTP + JSON (fetch)              │
-        └──────────────┬─────────────────────┘
+ Student's phone        Store's tablet/computer     Admin's computer
+ web-student (5173)     web-store (5174)            web-admin (5175)
+        │        HTTP + JSON (fetch) + Authorization: Bearer <token>
+        └────────────────────┬──────────────────────────┘
                        ▼
               backend (FastAPI, 8000)
                        │ SQLModel
@@ -68,7 +76,24 @@ queueless/
 - Neither frontend **touches the database directly**; they only call the backend API with `fetch()` (a URL plus JSON).
 - The backend validates data, calculates wait times, saves to the database, and returns results as JSON.
 - The frontends re-ask the backend every few seconds (**polling**), so the screen updates on its own.
-- Because the frontends (5173/5174) and the backend (8000) are on different origins, the backend configures **CORS** to allow them.
+- Because the frontends (5173/5174/5175) and the backend (8000) are on different origins, the backend configures **CORS** to allow them.
+
+### Accounts and roles (`backend/app/auth.py`)
+
+| Role | Logs in with | Can do |
+| --- | --- | --- |
+| `student` | mobile number + password (self sign-up in the student app) | Order, see own orders / points / history, confirm pickup, give feedback, personalised recommendations |
+| `store` | username (e.g. `store6`) + password, bound to one shop | Everything under `/store/{its own id}/...`: counter, board, open/pause, item costs & prep times, reports |
+| `admin` | username + password | `/admin/...` (overview, shops, accounts) and the store app for **any** shop |
+
+- Passwords are stored only as **PBKDF2-SHA256 hashes with a per-account salt** (Python's built-in `hashlib`, no extra package). No plaintext.
+- Logging in returns a random token; the frontends keep it in `localStorage` and send `Authorization: Bearer <token>`. The database stores only the token's SHA-256. Tokens expire after 7 days; logout, password changes, password resets and disabling an account revoke them.
+- Not logged in → **401**; logged in but not allowed (another shop, not an admin, someone else's phone) → **403**; someone else's order → **404**.
+- Public without login: shop list, menus, map, recommendations (cold start when logged out), and the calling screen (`GET /stores/{id}/calling` — numbers only, no personal data, so it can sit on a projector).
+- A student account's login **is** its mobile number, which is also the key for orders and points, so the existing phone → orders / points / reports linkage is unchanged. Seeded history customers have no accounts (their orders still count in reports); if one of those numbers signs up later, its history carries over.
+- Admins can hide a shop: hidden shops disappear from the student list, map, recommendations and categories, but keep their data and accounts.
+
+> ⚠️ **Classroom-grade auth.** Everything runs over plain HTTP on a local network, there is no HTTPS, no rate limiting and no password recovery. Fine for a class demo; do not reuse real passwords.
 
 ### How is the wait estimated? (`backend/app/services.py`)
 
@@ -101,12 +126,21 @@ Everything is a number from 0 to 1, then added with weights (no model, no traini
 The same command works on **macOS, Linux and Windows**. It needs Python 3.10+ and Node.js 18+ (nothing else to install). Run it from the project folder:
 
 ```bash
-python demo.py              # reset sample data, start backend + both apps (Ctrl+C stops all)
+python demo.py              # reset sample data, start backend + all three apps (Ctrl+C stops all)
 python demo.py --keep-data  # keep the existing database
 python demo.py --lan        # also reachable from phones on the same Wi-Fi
 ```
 
 If your Mac has no `python` command, use `python3 demo.py` instead. The first run installs packages automatically (internet needed), and the student page opens in your default browser. See [DEMO.md](DEMO.md) for the classroom demo script.
+
+Demo logins (also printed by `demo.py`):
+
+| App | URL | Login |
+| --- | --- | --- |
+| Student | <http://localhost:5173> | `0912-345-678` / `demo1234` (陳小美, no orders) — or sign up |
+| Store | <http://localhost:5174> | `store6` / `store123` (大隻佬食堂); any shop is `store<shop id>` / `store123` |
+| Calling screen | <http://localhost:5174/?store=6#calling> | no login |
+| Admin | <http://localhost:5175> | `admin` / `admin123` |
 
 ## First run (step by step)
 
@@ -152,17 +186,28 @@ npm install      # once
 npm run dev
 ```
 
-Open <http://localhost:5174> and pick a store in the top-right corner.
+Open <http://localhost:5174> and log in as `store6` / `store123` (大隻佬食堂). An admin login gets a shop picker in the top-right corner instead.
+
+### 4. Admin app (terminal 4)
+
+```bash
+cd web-admin
+npm install      # once
+npm run dev
+```
+
+Open <http://localhost:5175> and log in as `admin` / `admin123`.
 
 ### Try the full flow
 
-1. Student app: open 「大隻佬食堂」 → add 牛肉麵 → enter a name and mobile number (e.g. 陳小美 / 0912-345-678) → place the order → you get a pickup number, orders ahead and a ready time
-2. Store app (pick 「大隻佬食堂」 top right) → 「🧾 櫃台點餐」: tap a few items → create order → a big number appears for the walk-in customer (the next number after yours)
+1. Student app: open 「大隻佬食堂」 → add 牛肉麵 → tap 「登入 / 註冊」 and log in as 0912-345-678 / demo1234 (or sign up) → you come back to the menu → place the order → you get a pickup number, orders ahead and a ready time
+2. Store app (logged in as `store6`) → 「🧾 櫃台點餐」: tap a few items → create order → a big number appears for the walk-in customer (the next number after yours)
 3. 「📋 訂單看板」: online and counter orders are in one queue. Press 「開始製作」 → 「做好了（叫號）」 on the earlier orders; the student's "orders ahead" goes down
 4. Press 「開始製作」 on the student's order → a yellow **Order accepted — preparing** toast slides down. Then press 「做好了（叫號）」 → it is replaced by a red **Your order is ready!** toast (auto-dismisses after about 6 seconds). The order page shows a yellow banner and a 「我已取餐」 button, and the number appears on 「📣 叫號螢幕」. Either the student or the store can press 「我已取餐 / 已取餐」 (whichever is first counts) → +5 points if a mobile number was given. The number then leaves the calling screen.
 5. On the student's order page, choose 晚 (or 早 / 準時), pick minutes from the dropdown if needed, then 送出 → +3 points; or tap 不回報 to skip. The store sees updated accuracy stats (skipped answers are ignored). After feedback or Skip, the order leaves the home screen and appears under **Me → Orders** in **Order history**
 6. Switch between 繁體中文 and English with ⚙️ in the store app, or on the student app's **Me** tab (which also has Light / Dark / System appearance)
 7. Store app → 「📊 營業報表」: today's / this month's / this year's orders, revenue, cost and profit, a bar chart, a **pie chart of item share**, and CSV export. 「⚙️ 品項設定」 is next to it: unit cost, plus a **default prep time** per item and its **30-day average actual prep time** (accepted/started → done) with a 「套用平均」 button. All of this stays on the shop's own machine
+8. Admin app → 「總覽」 shows today's orders, revenue, active orders, open shops, registered students and the busiest shops; 「店家管理」 adds / edits / opens / hides shops (hide 胖子炸雞 and it disappears from the student app); 「帳號管理」 filters accounts by role, creates shop accounts bound to a shop, resets passwords, disables accounts and changes roles
 
 ### Other useful commands
 
@@ -173,9 +218,9 @@ npm run build       # Production build (output in dist/)
 
 ### Changing the backend URL (e.g. testing on a phone)
 
-By default the frontends call port 8000 on the same host the page was opened from (`localhost` on your computer, or the computer's LAN IP on a phone). To override it, copy `.env.example` to `.env` in `web-student/` or `web-store/`, edit `VITE_API_BASE_URL`, and rerun `npm run dev`.
+By default the frontends call port 8000 on the same host the page was opened from (`localhost` on your computer, or the computer's LAN IP on a phone). To override it, copy `.env.example` to `.env` in `web-student/`, `web-store/` or `web-admin/`, edit `VITE_API_BASE_URL`, and rerun `npm run dev`.
 
-Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it prints. The backend already allows private LAN origins (192.168.x.x / 10.x.x.x / 172.16–31.x.x) on ports 5173/5174 for CORS.
+Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it prints. The backend already allows private LAN origins (192.168.x.x / 10.x.x.x / 172.16–31.x.x) on ports 5173/5174/5175 for CORS.
 
 > Upgrading from the old version (student queue reports)? The database format changed: run `python seed.py` (or `python demo.py`) once to rebuild it.
 
@@ -183,21 +228,28 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 
 ## Main API
 
+🔓 = public · 🎓 = student login · 🏪 = that shop's account or an admin · 👑 = admin only
+
 | Method | URL | Purpose |
 | --- | --- | --- |
+| POST | `/auth/register` | 🔓 Student sign-up `{phone, name, password}` (password ≥ 6) → logs in |
+| POST | `/auth/login` | 🔓 `{login, password, portal}` → `{token, expires_at, account}`. `login` = mobile (students) or username; `portal` = `student` / `store` / `admin` rejects the wrong kind of account (admins may use the store app) |
+| POST | `/auth/logout` | Revokes the current token |
+| GET | `/auth/me` | Current account |
+| POST | `/auth/password` | Change password `{old_password, new_password}` (other sessions are logged out) |
 | GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | Store list (search, filter, sort by wait) |
 | GET | `/categories` | All categories |
-| GET | `/recommendations?phone=&lat=&lng=` | For-you rows (no wait / like what you eat / try new, or popular on cold start) with a reason for each shop. `lat`/`lng` optional (default: NCCU main gate); `hour=0-23` pretends it is that hour (demo/testing) |
+| GET | `/recommendations?lat=&lng=` | 🔓 For-you rows (personalised from the logged-in student's history; cold start when logged out) (no wait / like what you eat / try new, or popular on cold start) with a reason for each shop. `lat`/`lng` optional (default: NCCU main gate); `hour=0-23` pretends it is that hour (demo/testing) |
 | GET | `/stores/{id}` | Store details + numbers now being called |
 | GET | `/stores/{id}/menu` | Menu |
 | GET | `/stores/{id}/calling` | Calling screen data (preparing / ready numbers) |
-| POST | `/orders` | Student online order (name + mobile required) → pickup number, orders ahead, ETA |
-| GET | `/orders/{id}` | Order status (number, orders ahead, ETA, ready) |
+| POST | `/orders` | 🎓 Student online order (name + mobile come from the account) → pickup number, orders ahead, ETA |
+| GET | `/orders/{id}` | 🎓 Own order status (number, orders ahead, ETA, ready) |
 | POST | `/orders/{id}/pickup` | Student confirms pickup (store can also mark it picked up on the board) |
 | POST | `/orders/{id}/feedback` | After pickup: `{"delta_minutes": -2}` = 2 min earlier than estimated (once per order, +3 points). Or `{"skipped": true}` to skip (no points, ignored by calibration) |
-| GET | `/customers/{phone}/points` | Point balance and history (keyed by mobile number) |
-| GET | `/customers/{phone}/orders` | That customer's recent orders |
-| GET | `/store/{id}` | Store admin view (+ estimate accuracy stats) |
+| GET | `/customers/{phone}/points` | 🎓 Own point balance and history (keyed by mobile number; 403 for anyone else's) |
+| GET | `/customers/{phone}/orders` | 🎓 Own recent orders |
+| GET | `/store/{id}` | 🏪 (every `/store/...` route) Store admin view (+ estimate accuracy stats) |
 | PATCH | `/store/{id}/open` | Pause / resume ordering |
 | GET | `/store/{id}/menu` | Shop-side menu including `unit_cost`, `default_prep_minutes`, and `avg_prep_minutes_30d` + `prep_sample_count` (the student `/stores/{id}/menu` never includes these) |
 | PATCH | `/store/{id}/menu/{item_id}/cost` | Set or clear an item's unit cost: `{"unit_cost": 58}` / `{"unit_cost": null}` |
@@ -206,6 +258,13 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | GET | `/store/{id}/orders` | Store order board (online + counter) |
 | POST | `/store/{id}/orders` | Counter order (name and mobile both optional; points accrue if a mobile number is given) |
 | PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up). Pickup can also be confirmed by the student. Points go to the phone owner either way. |
+| GET | `/admin/overview` | 👑 Today's orders / revenue, active orders, open & hidden shops, registered students, top 5 shops today |
+| GET / POST | `/admin/stores` | 👑 All shops (including hidden) / add a shop (`name`, `category` required; menu starts empty) |
+| PATCH | `/admin/stores/{id}` | 👑 Edit name / category / tags / building / latitude / longitude / description, `is_open`, `is_hidden` |
+| GET | `/admin/accounts?role=&q=` | 👑 List / search accounts |
+| POST | `/admin/accounts` | 👑 Create an account `{role, login, display_name, password, store_id}` (shop accounts need a shop) |
+| PATCH | `/admin/accounts/{id}` | 👑 Change role / name / bound shop / `is_active` (disabling logs it out; you can't disable or demote yourself) |
+| POST | `/admin/accounts/{id}/password` | 👑 Reset a password (logs that account out everywhere) |
 
 ## Suggestions
 
@@ -213,8 +272,9 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 
 ## TODO (later phases)
 
-- [ ] School Google account login (@nccu.edu.tw only), replacing the typed name and mobile number
-- [ ] Store account login, each store manages only its own stall
+- [x] Accounts: student / store / admin logins, each store manages only its own stall, admin app
+- [ ] School Google account login (@nccu.edu.tw only); HTTPS + rate limiting for real use
+- [ ] Menu editing (add / rename / price) from the store or admin app
 - [ ] Point redemption flow (deducting points)
 - [x] Bottom tab bar + rule-based recommendations (AI picks tab)
 - [x] Map (the backend already stores each stall's `latitude` / `longitude`) — student app Map tab, Leaflet + OpenFreeMap vector basemap (MapLibre GL)

@@ -17,7 +17,16 @@ export default function OrderSection({ store, onOrdered }: Props) {
   const { account } = useAuth()
   const [menu, setMenu] = useState<MenuItem[]>([])
   // 購物車：key 是餐點 id，value 是數量
-  const [cart, setCart] = useState<Record<number, number>>({})
+  // 存在 sessionStorage：中途跑去登入再回來，購物車還在
+  const cartKey = `queueless.cart.${store.id}`
+  const [cart, setCart] = useState<Record<number, number>>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(cartKey) ?? '{}') as Record<number, number>
+    } catch {
+      return {}
+    }
+  })
+  useEffect(() => sessionStorage.setItem(cartKey, JSON.stringify(cart)), [cartKey, cart])
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
