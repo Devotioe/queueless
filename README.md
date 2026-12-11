@@ -44,8 +44,10 @@ queueless/
 │   │   ├── services.py    Business logic: pickup numbers, wait estimate, traffic light, ETA, points
 │   │   ├── reports.py     Shop sales reports (day / month / year totals, items, series)
 │   │   ├── recommend.py   「For you」 recommendation scoring (the formula is in the file header)
+│   │   ├── preferences.py Taste questionnaire: options, saving, diet keywords, budget price-fit (rules in the file header)
 │   │   └── routers/
 │   │       ├── auth.py    /auth: register, login, logout, me, change password
+│   │       ├── preferences.py /preferences: the student's own taste preferences (GET / PUT / DELETE)
 │   │       ├── student.py Student-side API (browsing is public; ordering/points need a student login)
 │   │       ├── store.py   Store-side API (counter, board, item settings, reports) — login + own shop only
 │   │       └── admin.py   /admin: overview, shop management, account management — admin only
@@ -119,6 +121,12 @@ Everything is a number from 0 to 1, then added with weights (no model, no traini
 - **Like what you usually eat** (needs history): for each shop you often order from (up to 3) and each other open shop, `similarity = 0.4·same category + 0.4·tag overlap (Jaccard) + 0.2·sells an item you order` (at least 0.3), then `score = 0.40·similarity·how often you order there + 0.30·wait + 0.15·dist + 0.10·time`, plus **+0.25 crowd-spreading bonus** when your usual shop is ≥ 15 min and this one is at least 8 min faster (and ≤ 15 min itself). The reason reads “阿關麵店 is 28 min now; 大隻佬食堂 has 牛肉麵 too, only 8 min”.
 - **Try something new** (needs history): categories you have never ordered, one shop per category, wait ≤ 15 min: `0.40·wait + 0.20·dist + 0.20·time + 0.20·price`.
 - **Cold start** (no history): only **No wait right now** and **Popular picks** (`0.50·pop + 0.30·wait + 0.20·dist`, wait ≤ 15), plus a soft note that it will get better after a few orders.
+- **Taste preferences (optional sign-up questionnaire, `backend/app/preferences.py`)**: after registering, a student can answer four skippable questions (favourite categories, budget per meal, walking time, dietary restrictions); they can edit them later under **Me → Taste preferences**. They change the ranking like this:
+  - **Favourite categories** → *taste*. Cold start: `taste = 0.7 × (category is one you picked) + 0.3 × pop`; with history: `0.7 × order-history taste + 0.3 × category you picked`. A new row **Matches your taste** (picked categories only, wait ≤ 25 min): `0.35·wait + 0.25·dist + 0.15·time + 0.25·pop`. *Try something new* gets +0.15 for a picked category you have not ordered yet.
+  - **Budget** (≤80 / 80–120 / 120–180 / 180+ NT$) → *price fit* (1 when the shop's median menu price is inside the band, falling off above it, only a small penalty for being cheaper). Every row becomes `0.85 × score + 0.15 × price fit`; a shop whose median price is within the band's upper limit gets an **Within budget** badge.
+  - **Walking time** (5 / 10 / 15+ min) → the distance score reaches 0 at 0.4 / 0.8 / 1.2 km instead of always 1.2 km, and shops beyond 0.6 / 1.2 km are hidden (no cut-off for 15+; if fewer than 3 open shops would remain, the cut-off is skipped).
+  - **Dietary restrictions** (no spicy / vegetarian / no beef / no seafood) → a filter. The database has no spice or vegetarian field, so it is **keyword matching on item names plus shop name / category / tags**: a shop is hidden when its name/tags hit a keyword or at least half of its menu items do (vegetarian: fewer than half veg items and no explicit 素 / 蔬 item); a shop with only some matching items stays, with its score × 0.9. It is a best-effort aid, not a guarantee. The For-you tab says how many shops were hidden.
+  - Cards carry small badges (your favourite / within budget / walkable / veg options). Students without preferences are completely unaffected.
 - To try it: place a few orders as 陳小美 / 0912-345-678 (e.g. 牛肉麵 at 阿關麵店), then open the **AI picks** tab. The seed does not give the demo student any history. Add `?hour=23` to the URL (e.g. `http://localhost:5173/?hour=23#foryou`) to see the late-night ranking.
 
 ## Quick start (one command)
@@ -239,7 +247,8 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | POST | `/auth/password` | Change password `{old_password, new_password}` (other sessions are logged out) |
 | GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | Store list (search, filter, sort by wait) |
 | GET | `/categories` | All categories |
-| GET | `/recommendations?lat=&lng=` | 🔓 For-you rows (personalised from the logged-in student's history; cold start when logged out) (no wait / like what you eat / try new, or popular on cold start) with a reason for each shop. `lat`/`lng` optional (default: NCCU main gate); `hour=0-23` pretends it is that hour (demo/testing) |
+| GET / PUT / DELETE | `/preferences` | 🎓 Own taste preferences `{categories[], budget: under80\|80_120\|120_180\|over180, walk_minutes: 5\|10\|15, diet[]: no_spicy\|vegetarian\|no_beef\|no_seafood}`; GET returns `is_set`, PUT replaces everything (all fields optional), DELETE clears |
+| GET | `/recommendations?lat=&lng=` | 🔓 For-you rows (personalised from the logged-in student's history and taste preferences; cold start when logged out) (no wait / like what you eat / try new, or popular on cold start) with a reason for each shop. `lat`/`lng` optional (default: NCCU main gate); `hour=0-23` pretends it is that hour (demo/testing) |
 | GET | `/stores/{id}` | Store details + numbers now being called |
 | GET | `/stores/{id}/menu` | Menu |
 | GET | `/stores/{id}/calling` | Calling screen data (preparing / ready numbers) |
