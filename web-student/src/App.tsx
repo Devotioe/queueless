@@ -11,6 +11,7 @@ import ReadyToast from './ReadyToast'
 import ProfilePage from './ProfilePage'
 import ForYouPage from './ForYouPage'
 import OnboardingPage from './OnboardingPage'
+import PhonePage from './PhonePage'
 import PreferencesPage from './PreferencesPage'
 import ActiveOrders from './ActiveOrders'
 import TabBar from './TabBar'
@@ -74,6 +75,7 @@ export default function App() {
   const tab = tabOf(route)
   // 學生帳號登入（手機 + 密碼）：姓名、手機都來自登入的帳號，手機也是訂單和點數的識別
   const { account } = useAuth()
+  const needsPhone = account !== null && account.role === 'student' && !account.phone
   const name = account?.display_name ?? ''
   const phone = account?.phone ?? ''
   // 不從 localStorage 還原訂單列表：重跑 seed 後舊的訂單 id 可能變成別人的單。
@@ -105,6 +107,10 @@ export default function App() {
       clearInterval(timer)
     }
   }, [phone])
+  // 用 Google 登入但還沒設手機：不管走到哪都先去設手機（訂單和點數靠手機）
+  useEffect(() => {
+    if (needsPhone && route.name !== 'phone') navigate(hrefs.phone(window.location.hash.replace(/^#/, '') || 'me'))
+  }, [needsPhone, route.name])
   useEffect(() => {
     if (route.name !== 'order') document.title = t('appTitle')
   }, [route.name, t])
@@ -117,7 +123,7 @@ export default function App() {
 
   const activeOrders = myOrders.filter((o) => !isFinishedOrder(o))
   // 店家菜單 / 結帳頁不顯示底部分頁列，畫面比較乾淨
-  const showTabBar = route.name !== 'store' && route.name !== 'login' && route.name !== 'onboarding'
+  const showTabBar = route.name !== 'store' && route.name !== 'login' && route.name !== 'onboarding' && route.name !== 'phone'
   const openOrder = (orderId: number) => navigate(hrefs.order(orderId, tab))
   const showActive = route.name === 'tab' && route.tab !== 'me'
 
@@ -169,6 +175,7 @@ export default function App() {
           />
         )}
         {route.name === 'onboarding' && <OnboardingPage next={route.next} />}
+        {route.name === 'phone' && <PhonePage next={route.next} />}
         {route.name === 'preferences' && <PreferencesPage onBack={goTab} />}
         {route.name === 'login' && <LoginPage key={route.mode} mode={route.mode} next={route.next} />}
         {route.name === 'points' && <PointsPage phone={phone} onGoAccount={() => navigate(hrefs.login('me/points'))} onBack={goTab} />}

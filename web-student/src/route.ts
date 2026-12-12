@@ -3,6 +3,7 @@
 //   #home  #list  #map  #foryou  #me          底部五個分頁（空白 hash = #home 首頁）
 //   #home/top10?kind=food|drink               首頁的完整 Top 10 榜單
 //   #me/account  #me/points  #me/orders  #me/preferences   「我的」底下的子頁
+//   #phone?next=me                             用 Google 登入後設定手機（訂單和點數靠手機），完成後去問卷 / next
 //   #onboarding?next=me                        註冊成功後的口味小問卷（可略過），結束後回到 next
 //   #login?next=store/6                        登入 / 註冊，成功後回到 next
 //   #store/6?from=foryou                       店家頁，from = 返回時要回到哪個分頁
@@ -24,6 +25,7 @@ export type Route =
   | { name: 'orders' }
   | { name: 'preferences' }
   | { name: 'onboarding'; next: string }
+  | { name: 'phone'; next: string }
   | { name: 'store'; storeId: number; from: Tab }
   | { name: 'order'; orderId: number; from: Tab | 'orders' }
 
@@ -41,6 +43,10 @@ export function parseHash(hash: string): Route {
   if (head === 'login' || head === 'register') {
     const next = new URLSearchParams(query).get('next') ?? 'me'
     return { name: 'login', next: next.replace(/^#/, ''), mode: head }
+  }
+  if (head === 'phone') {
+    const next = new URLSearchParams(query).get('next') ?? 'me'
+    return { name: 'phone', next: next.replace(/^#/, '') }
   }
   if (head === 'onboarding') {
     const next = new URLSearchParams(query).get('next') ?? 'me'
@@ -70,6 +76,7 @@ export const hrefs = {
   points: '#me/points',
   orders: '#me/orders',
   preferences: '#me/preferences',
+  phone: (next = 'me') => '#phone?next=' + encodeURIComponent(next),
   onboarding: (next = 'me') => `#onboarding?next=${encodeURIComponent(next)}`,
   store: (id: number, from: Tab) => `#store/${id}?from=${from}`,
   order: (id: number, from: Tab | 'orders') => `#order/${id}?from=${from}`,

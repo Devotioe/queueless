@@ -435,6 +435,10 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .auth-switch { margin-bottom: 12px; }
 .auth-card .primary { width: 100%; margin-top: 14px; }
 .auth-demo { text-align: center; }
+.auth-google { text-align: center; margin-top: 12px; }
+.auth-google .auth-or { margin: 0 0 10px; }
+.auth-google .muted.small:last-child { margin: 10px 0 0; }
+.google-btn { display: flex; justify-content: center; min-height: 44px; color-scheme: light; }
 .login-gate { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .login-gate p { margin: 0; flex: 1 1 180px; }
 .secondary { font: inherit; cursor: pointer; background: transparent; color: var(--link); border: 1px solid var(--link); border-radius: 999px; padding: 6px 14px; }

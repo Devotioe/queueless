@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { apiRegister, normalizePhone } from './api'
+import { apiGoogleLogin, apiRegister, normalizePhone } from './api'
+import GoogleButton, { useGoogleConfig } from './google'
 import { useAuth } from './auth'
 import { useI18n } from './i18n'
 import { hrefs, navigate } from './route'
@@ -18,6 +19,7 @@ export default function LoginPage({ mode, next }: Props) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const googleOn = useGoogleConfig()?.enabled === true
   const isRegister = mode === 'register'
   const phoneOk = Boolean(normalizePhone(phone))
   const canSubmit = phoneOk && password.length >= 6 && (!isRegister || name.trim().length > 0) && !busy
@@ -37,6 +39,22 @@ export default function LoginPage({ mode, next }: Props) {
       }
       await login(phone, password)
       window.location.hash = next || 'me'
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // 政大 Google 登入：後端驗證 Google 的 ID token 後發我們自己的 token。
+  // 第一次登入（或還沒設手機）→ 先設手機，之後會接著跑問卷；已經設好手機的人直接回到原本的畫面。
+  const googleSignIn = async (credential: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await apiGoogleLogin(credential)
+      setSession(result.token, result.account)
+      window.location.hash = result.needs_phone ? hrefs.phone(next || 'me') : next || 'me'
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -87,6 +105,13 @@ export default function LoginPage({ mode, next }: Props) {
           {busy ? t('submitting') : isRegister ? t('registerAndLogin') : t('login')}
         </button>
       </form>
+      {googleOn && (
+        <div className="card auth-google">
+          <p className="auth-or muted small">{t('orGoogle')}</p>
+          <GoogleButton onCredential={googleSignIn} text={isRegister ? 'continue_with' : 'signin_with'} />
+          <p className="muted small">{t('googleHint')}</p>
+        </div>
+      )}
       <p className="muted small auth-demo">{t('demoLoginHint')}</p>
     </section>
   )

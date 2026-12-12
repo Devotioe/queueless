@@ -295,7 +295,10 @@ export interface Account {
   role: Role
   login: string
   display_name: string
-  phone: string | null
+  phone: string | null // 用 Google 登入、還沒設手機的學生是 null
+  email: string | null // 綁定的政大 Google email
+  google_linked: boolean
+  has_password: boolean // false = 只用 Google 登入，還沒設密碼
   store_id: number | null
   store_name: string | null
   is_active: boolean
@@ -330,6 +333,21 @@ export const apiLogin = (login: string, password: string, portal: Role) =>
   request<LoginResult>('/auth/login', { method: 'POST', body: JSON.stringify({ login, password, portal }) })
 export const apiRegister = (phone: string, name: string, password: string) =>
   request<LoginResult>('/auth/register', { method: 'POST', body: JSON.stringify({ phone, name, password }) })
+export interface GoogleConfig {
+  enabled: boolean
+  client_id: string | null
+  allowed_domains: string[]
+}
+export interface GoogleLoginResult extends LoginResult {
+  is_new: boolean // 第一次用 Google 登入（剛建立帳號）
+  needs_phone: boolean // 還沒有手機
+}
+export const getGoogleConfig = () => request<GoogleConfig>('/auth/google/config')
+export const apiGoogleLogin = (credential: string) =>
+  request<GoogleLoginResult>('/auth/google', { method: 'POST', body: JSON.stringify({ credential }) })
+export const apiGoogleLink = (credential: string) =>
+  request<Account>('/auth/google/link', { method: 'POST', body: JSON.stringify({ credential }) })
+export const apiSetPhone = (phone: string) => request<Account>('/auth/phone', { method: 'POST', body: JSON.stringify({ phone }) })
 export const apiMe = () => request<Account>('/auth/me')
 export const apiLogout = () => request<null>('/auth/logout', { method: 'POST' })
 export const apiChangePassword = (oldPassword: string, newPassword: string) =>

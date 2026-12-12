@@ -18,6 +18,7 @@ interface Auth {
   login: (login: string, password: string) => Promise<Account>
   logout: () => Promise<void>
   setSession: (token: string, account: Account) => void
+  updateAccount: (account: Account) => void // 同一個 token、帳號資料有變（設手機、綁 Google）
 }
 
 const AuthContext = createContext<Auth | null>(null)
@@ -47,6 +48,12 @@ export function AuthProvider({ portal, children }: { portal: Role; children: Rea
     setAccount(next)
   }, [])
 
+  const updateAccount = useCallback((next: Account) => {
+    const saved = loadAuth()
+    if (saved) saveAuth(saved.token, next)
+    setAccount(next)
+  }, [])
+
   const login = useCallback(
     async (loginName: string, password: string) => {
       const result = await apiLogin(loginName, password, portal)
@@ -66,7 +73,7 @@ export function AuthProvider({ portal, children }: { portal: Role; children: Rea
     setAccount(null)
   }, [])
 
-  return <AuthContext.Provider value={{ account, login, logout, setSession }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ account, login, logout, setSession, updateAccount }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth(): Auth {
