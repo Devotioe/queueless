@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getRecommendations, normalizePhone, type RecItem, type RecRowKey, type Recommendations } from './api'
+import { getRecommendations, normalizePhone, type AiPick, type RecItem, type RecRowKey, type Recommendations } from './api'
+import AiPicks, { Sparkle } from './AiPicks'
 import { useAuth } from './auth'
 import { useI18n } from './i18n'
 import { hrefs, navigate } from './route'
@@ -9,7 +10,8 @@ interface Props {
   onSelectStore: (storeId: number) => void
 }
 
-// 為你推薦（規則式加權打分，沒有用 LLM）。分數在後端 backend/app/recommend.py 算，這裡只負責顯示。
+// 為你推薦：最上面是「AI 幫你挑」（AiPicks：規則式候選 + OpenAI 重排 / 寫理由，沒有 key 時自動退回規則推薦），
+// 下面幾排是規則式加權打分（沒有用 LLM）。分數在後端 backend/app/recommend.py 算，這裡只負責顯示。
 // 測試用：網址加 ?hour=23 可以假裝現在是 23 點（看宵夜時段的推薦）。
 
 // 位置只記在這次開啟的頁面裡，不上傳、不存起來（只當作 /recommendations 的 lat/lng 參數）
@@ -19,15 +21,6 @@ function demoHour(): number | undefined {
   const raw = new URLSearchParams(window.location.search).get('hour')
   const n = raw === null ? NaN : Number(raw)
   return Number.isInteger(n) && n >= 0 && n <= 23 ? n : undefined
-}
-
-function Sparkle() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M10.5 3.5c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5 4.6-.7 6.8-2.9 7.5-7.5z" />
-      <path d="M18.6 3.2c.25 1.5.9 2.15 2.4 2.4-1.5.25-2.15.9-2.4 2.4-.25-1.5-.9-2.15-2.4-2.4 1.5-.25 2.15-.9 2.4-2.4z" />
-    </svg>
-  )
 }
 
 export default function ForYouPage({ phone, onSelectStore }: Props) {
@@ -95,12 +88,16 @@ export default function ForYouPage({ phone, onSelectStore }: Props) {
 
   const distance = (m: number) => (m < 1000 ? t('distM', { n: Math.max(10, Math.round(m / 10) * 10) }) : t('distKm', { n: (m / 1000).toFixed(1) }))
 
-  const reasonText = (item: RecItem) => {
-    const { code, params } = item.reason
-    const base = { ...params, store: item.store.name }
+  const reasonOf = (reason: RecItem['reason'], storeName: string) => {
+    const { code, params } = reason
+    const base = { ...params, store: storeName }
     if (code === 'no_wait' && params.meal) return t('rec.reason.no_wait_meal', { ...base, meal: t(`meal.${params.meal as 'morning'}`) })
     return t(`rec.reason.${code}`, base)
   }
+  const reasonText = (item: RecItem) => reasonOf(item.reason, item.store.name)
+  // AI 不能用時（fallback）顯示規則式理由；自由文字放寬候選池時，有些店沒有規則式理由，就只說現在的等待
+  const aiRuleReason = (p: AiPick) =>
+    p.reason ? reasonOf(p.reason, p.store.name) : p.store.estimated_wait_minutes === 0 ? t('noWait') : t('ai.ruleWait', { n: p.store.estimated_wait_minutes })
 
   const profile = data?.profile
   const likes = profile ? [...profile.top_items, ...profile.top_categories.slice(0, 1)].join('、') : ''
@@ -120,6 +117,8 @@ export default function ForYouPage({ phone, onSelectStore }: Props) {
         )}
       </div>
       {locateFailed && <p className="muted small">{t('forYouLocateFailed')}</p>}
+
+      <AiPicks coords={coords} hour={hour} distance={distance} ruleReason={aiRuleReason} onSelectStore={onSelectStore} />
 
       {data?.prefs ? (
         <div className="foryou-meta pref-summary">
@@ -152,6 +151,7 @@ export default function ForYouPage({ phone, onSelectStore }: Props) {
       {!data && !error && <p className="muted">{t('loading')}</p>}
       {data && data.rows.length === 0 && <p className="muted">{t('forYouEmpty')}</p>}
 
+      {data && data.rows.length > 0 && <h3 className="ai-more-title">{t('ai.more')}</h3>}
       {data?.rows.map((row) => (
         <div key={row.key} className="rec-row" data-row={row.key}>
           <h3 className="rec-row-title">{t(`rec.row.${row.key as RecRowKey}`)}</h3>

@@ -260,6 +260,31 @@ export const getRecommendations = (opts: { phone?: string | null; lat?: number; 
   return request<Recommendations>(`/recommendations${qs ? `?${qs}` : ''}`)
 }
 
+// ---- AI 推薦（規則式候選 + OpenAI 重排 / 寫理由；沒有 key 或出錯時後端會安靜地回規則式結果）----
+export type AiFallbackReason = 'no_key' | 'disabled' | 'timeout' | 'error' | 'rate_limited' | 'invalid_output' | 'no_candidates'
+export interface AiPick {
+  store: Store
+  distance_m: number
+  badges: RecBadge[]
+  ai_reason: string | null // AI 寫的理由（ai_used = true 才有）
+  reason: RecItem['reason'] | null // 規則式理由（fallback 時用）
+}
+export interface AiRecommendations {
+  ai_used: boolean
+  fallback_reason: AiFallbackReason | null
+  model: string | null
+  query: string | null
+  summary: string | null
+  picks: AiPick[]
+  cached: boolean
+  meal: Meal
+  hour: number
+  reference: 'user' | 'nccu_gate'
+}
+export const AI_QUERY_MAX = 80
+export const getAiRecommendations = (opts: { query?: string; lat?: number; lng?: number; hour?: number; lang?: string }) =>
+  request<AiRecommendations>('/recommendations/ai', { method: 'POST', body: JSON.stringify(opts) })
+
 // ---- 登入（token 存在這個瀏覽器的 localStorage，每個請求帶 Authorization: Bearer <token>）----
 export type Role = 'student' | 'store' | 'admin'
 export interface Account {
