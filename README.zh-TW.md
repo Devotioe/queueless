@@ -52,7 +52,7 @@ queueless/
 │   │       ├── student.py 學生端 API（瀏覽公開；點餐 / 點數要學生登入）
 │   │       ├── store.py   店家端 API（櫃台、看板、品項設定、報表）—— 要登入，只能管自己的店
 │   │       └── admin.py   /admin：總覽、店家管理、帳號管理 —— 只有管理員
-│   ├── seed.py            放範例資料（33 家政大周邊真實店名，含達賢圖書館 2 家；附 Google 地圖星等快照，含示範菜單、訂單、成本與品項製餐時間）
+│   ├── seed.py            放範例資料（34 家政大周邊真實店名，含達賢圖書館 2 家；附 Google 地圖星等快照，含示範菜單、訂單、成本與品項製餐時間）
 │   └── requirements.txt   Python 套件清單
 ├── web-student/      學生端網頁：React + TypeScript + Vite（手機優先）  → port 5760
 ├── web-store/        店家端網頁：React + TypeScript + Vite（平板/電腦） → port 5761

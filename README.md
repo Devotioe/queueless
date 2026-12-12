@@ -52,7 +52,7 @@ queueless/
 │   │       ├── student.py Student-side API (browsing is public; ordering/points need a student login)
 │   │       ├── store.py   Store-side API (counter, board, item settings, reports) — login + own shop only
 │   │       └── admin.py   /admin: overview, shop management, account management — admin only
-│   ├── seed.py            Sample data (33 real NCCU-area shops, incl. 2 in Dah Hsian Library; Google Maps rating snapshot, with demo menus/orders, costs and item prep times)
+│   ├── seed.py            Sample data (34 real NCCU-area shops, incl. 2 in Dah Hsian Library; Google Maps rating snapshot, with demo menus/orders, costs and item prep times)
 │   └── requirements.txt   Python dependencies
 ├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5760
 ├── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5761
