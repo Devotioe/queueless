@@ -2,6 +2,7 @@
 .venv/
 venv/
 __pycache__/
+.pytest_cache/
 *.pyc
 
 # 資料庫檔案（每個人自己用 seed.py 產生）

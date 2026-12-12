@@ -119,7 +119,7 @@ def load_dotenv() -> None:
     """讀專案根目錄與 backend/ 的 .env；真正的環境變數優先，不會被 .env 蓋掉。"""
     for path in (REPO_DIR / ".env", BACKEND_DIR / ".env"):
         for key, value in _parse_dotenv(path).items():
-            if key.startswith(("OPENAI_", "QUEUELESS_")) and value and not os.environ.get(key):
+            if key.startswith(("OPENAI_", "QUEUELESS_", "GOOGLE_")) and value and not os.environ.get(key):
                 os.environ[key] = value
 
 

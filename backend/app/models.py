@@ -198,6 +198,10 @@ class Account(SQLModel, table=True):
     store_id: int | None = Field(default=None, foreign_key="store.id", index=True)  # 只有店家帳號有
     is_active: bool = True
     created_at: datetime = Field(default_factory=utc_now)
+    # 政大 Google 登入：第一次用 Google 登入時建立 / 之後綁定。google_sub 是 Google 帳號的永久識別碼。
+    # 只用 Google 登入、還沒設手機的學生，login 是系統產生的 "google-xxxx"（不是手機）；設好手機後 login 會換成手機。
+    email: str | None = Field(default=None, unique=True, index=True, max_length=120)
+    google_sub: str | None = Field(default=None, unique=True, index=True, max_length=64)
 
 
 class AuthSession(SQLModel, table=True):
@@ -484,7 +488,10 @@ class AccountRead(SQLModel):
     role: Role
     login: str
     display_name: str
-    phone: str | None  # 學生帳號 = login；其他角色是 None
+    phone: str | None  # 學生帳號 = login（手機）；其他角色是 None；Google 登入還沒設手機的學生也是 None
+    email: str | None = None  # 綁定的政大 Google email
+    google_linked: bool = False
+    has_password: bool = True  # False = 只用 Google 登入的帳號，還沒設密碼
     store_id: int | None
     store_name: str | None
     is_active: bool
@@ -514,8 +521,29 @@ class LoginResult(SQLModel):
     account: AccountRead
 
 
+class GoogleCredential(SQLModel):
+    """前端 Google Identity Services 拿到的 ID token（JWT）。"""
+
+    credential: str = Field(min_length=1, max_length=4096)
+
+
+class GoogleLoginResult(LoginResult):
+    is_new: bool = False  # 這次是第一次用 Google 登入（剛建立帳號）→ 前端接著問手機、再跑問卷
+    needs_phone: bool = False  # 帳號還沒有手機（訂單和點數要靠手機）
+
+
+class GoogleConfig(SQLModel):
+    enabled: bool
+    client_id: str | None = None
+    allowed_domains: list[str] = []
+
+
+class PhoneSet(SQLModel):
+    phone: str = Field(min_length=1, max_length=20)
+
+
 class PasswordChange(SQLModel):
-    old_password: str = Field(min_length=1, max_length=128)
+    old_password: str = Field(default="", max_length=128)  # 只用 Google 登入、還沒設過密碼的帳號可以留空
     new_password: str = Field(min_length=1, max_length=128)
 
 

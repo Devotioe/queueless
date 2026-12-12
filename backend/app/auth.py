@@ -10,6 +10,9 @@ Token：登入成功產生 32 bytes 的隨機 token 給前端，前端之後每�
 ⚠️ 這是課堂 demo 等級：走的是一般 HTTP（沒有 HTTPS），同一個網路上的人理論上可以攔截 token。
    正式上線要加 HTTPS、登入次數限制等。
 
+Google 登入：見 app/google_auth.py（驗證 Google 的 ID token）與 routers/auth.py（/auth/google）。
+     驗證成功後一樣發我們自己的 session token，之後的請求和手機密碼登入完全相同。
+
 角色與權限：
   student  學生：自己的訂單、點數、回饋
   store    店家：只能管理自己綁定的那一家店（/store/{自己的 id}/...）
@@ -18,6 +21,7 @@ Token：登入成功產生 32 bytes 的隨機 token 給前端，前端之後每�
 
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -36,7 +40,11 @@ NOT_LOGGED_IN = "請先登入"
 SESSION_EXPIRED = "登入已過期，請重新登入"
 FORBIDDEN = "沒有權限"
 WRONG_STORE = "這個帳號不能管理這家店"
+PHONE_REQUIRED = "請先設定手機號碼（訂單和點數都靠手機）"
 PASSWORD_TOO_SHORT = f"密碼至少要 {MIN_PASSWORD_LENGTH} 個字"
+
+# 只用 Google 登入的帳號沒有密碼：存一個永遠對不上的值（verify_password 會因為格式不對直接回 False）
+UNUSABLE_PASSWORD = "!google-only"
 
 # auto_error=False：沒帶 token 時由我們自己回 401（訊息比較好懂）
 bearer = HTTPBearer(auto_error=False)
@@ -57,6 +65,20 @@ def verify_password(password: str, stored: str) -> bool:
         return False
     check = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), int(iterations)).hex()
     return hmac.compare_digest(check, digest)  # 固定時間比較，避免時間差攻擊
+
+
+def has_usable_password(account: Account) -> bool:
+    return account.password_hash != UNUSABLE_PASSWORD
+
+
+PHONE_LOGIN_RE = re.compile(r"09\d{8}")
+
+
+def account_phone(account: Account) -> str | None:
+    """學生帳號的手機（= login）；Google 登入還沒設手機的學生、店家、管理員都是 None。訂單和點數都靠這個手機。"""
+    if account.role == Role.student and PHONE_LOGIN_RE.fullmatch(account.login):
+        return account.login
+    return None
 
 
 def check_password_rules(password: str) -> None:
@@ -95,7 +117,10 @@ def account_to_read(session: Session, account: Account) -> AccountRead:
         role=account.role,
         login=account.login,
         display_name=account.display_name,
-        phone=account.login if account.role == Role.student else None,
+        phone=account_phone(account),
+        email=account.email,
+        google_linked=account.google_sub is not None,
+        has_password=has_usable_password(account),
         store_id=account.store_id,
         store_name=store.name if store else None,
         is_active=account.is_active,

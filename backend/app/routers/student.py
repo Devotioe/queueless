@@ -20,7 +20,7 @@ from sqlmodel import Session, select
 
 from app import config
 from app.ai_recommend import AiRecommendations, AiRequest, ai_recommend
-from app.auth import current_account, current_student, optional_account
+from app.auth import PHONE_REQUIRED, account_phone, current_account, current_student, optional_account
 from app.database import get_session
 from app.phone import mask_phone, normalize_name, normalize_phone
 from app.models import (
@@ -135,7 +135,7 @@ def _rec_context(session: Session, account: Account | None, phone: str | None):
     """推薦要用的身分：(點餐紀錄的手機, 口味偏好)。學生一律用登入帳號；管理員可以指定手機；沒登入走冷啟動。"""
     normalized = None
     if account is not None and account.role == Role.student:
-        normalized = account.login
+        normalized = account_phone(account)
     elif account is not None and account.role == Role.admin:
         try:
             normalized = normalize_phone(phone)
@@ -212,7 +212,7 @@ def own_order_or_404(order_id: int, account: Account, session: Session) -> Order
     別人的訂單一律回 404，不透露「這張單存在」。"""
     order = session.get(Order, order_id)
     allowed = order is not None and (
-        (account.role == Role.student and order.phone == account.login)
+        (account.role == Role.student and account_phone(account) is not None and order.phone == account_phone(account))
         or account.role == Role.admin
         or (account.role == Role.store and account.store_id == order.store_id)
     )
@@ -224,7 +224,7 @@ def own_order_or_404(order_id: int, account: Account, session: Session) -> Order
 def own_phone(phone: str, account: Account) -> str:
     """/customers/{phone}/... 只能查自己的手機（管理員可以查任何人）。"""
     phone = normalize_phone(phone, required=True)
-    if account.role == Role.admin or (account.role == Role.student and account.login == phone):
+    if account.role == Role.admin or (account.role == Role.student and account_phone(account) == phone):
         return phone
     raise HTTPException(status_code=403, detail="只能查自己的資料")
 
@@ -238,7 +238,10 @@ def create_online_order(
     """學生線上點餐（要登入學生帳號），回傳取餐號碼、前面幾張單、預計幾點好。姓名和手機用帳號的。"""
     store = get_store_or_404(data.store_id, session)
     name = normalize_name(account.display_name, required=True)
-    order = create_order(session, store, OrderSource.online, name, account.login, data.items)
+    phone = account_phone(account)
+    if phone is None:  # 用 Google 登入、還沒設手機：訂單和點數靠手機，要先設
+        raise HTTPException(status_code=409, detail=PHONE_REQUIRED)
+    order = create_order(session, store, OrderSource.online, name, phone, data.items)
     return order_to_read(session, order)
 
 

@@ -1,0 +1,4 @@
+# 跑測試才需要（demo.py 不會裝這個）：pip install -r requirements.txt -r requirements-dev.txt，然後在 backend/ 執行 python -m pytest tests -q
+-r requirements.txt
+pytest>=8
+httpx>=0.27  # FastAPI TestClient 需要

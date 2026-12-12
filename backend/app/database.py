@@ -72,6 +72,16 @@ def create_db_and_tables() -> None:
                 with engine.begin() as conn:
                     conn.execute(text(f"ALTER TABLE store ADD COLUMN {col} {sql_type}"))
 
+    # 政大 Google 登入：舊庫的 account 表補上 email / google_sub（各自 unique；SQLite 不能用 ALTER 直接加 UNIQUE，所以另建 unique index）
+    if "account" in inspector.get_table_names():
+        ac_columns = {c["name"] for c in inspector.get_columns("account")}
+        for col in ("email", "google_sub"):
+            if col not in ac_columns:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE account ADD COLUMN {col} VARCHAR"))
+            with engine.begin() as conn:
+                conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS ix_account_{col} ON account ({col})"))
+
     # 帳號資料表是新的：舊資料庫（--keep-data）升級後還沒有任何帳號，就補上 demo 帳號，才登得進去
     from app.demo_accounts import ensure_demo_accounts
 

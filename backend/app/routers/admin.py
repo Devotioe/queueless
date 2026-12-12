@@ -231,6 +231,8 @@ def update_account(
     if account.id == me.id and (fields.get("is_active") is False or new_role != Role.admin):
         raise HTTPException(status_code=400, detail="不能停用或降級自己的帳號")
     if new_role != account.role:
+        if account.google_sub is not None:
+            raise HTTPException(status_code=422, detail="用 Google 登入的學生帳號不能改角色")
         # 學生的帳號就是手機；換成學生時帳號必須是手機格式，反之店家 / 管理員要是帳號名稱
         if (new_role == Role.student) != bool(re.fullmatch(r"09\d{8}", account.login)):
             raise HTTPException(status_code=422, detail="學生帳號必須是手機號碼，店家 / 管理員帳號必須是英數帳號名稱")
