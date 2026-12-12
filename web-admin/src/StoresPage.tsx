@@ -8,6 +8,7 @@ export default function StoresPage() {
   const [stores, setStores] = useState<AdminStore[]>([])
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<AdminStore | 'new' | null>(null)
+  const [viewHours, setViewHours] = useState<AdminStore | null>(null)
   const [error, setError] = useState('')
 
   const load = () =>
@@ -57,6 +58,7 @@ export default function StoresPage() {
               <th className="num">{t('colWait')}</th>
               <th className="num">{t('colToday')}</th>
               <th className="num">{t('colMenu')}</th>
+              <th>{t('colHours')}</th>
               <th>{t('colStatus')}</th>
               <th>{t('colActions')}</th>
             </tr>
@@ -72,13 +74,30 @@ export default function StoresPage() {
                 <td>{s.category}</td>
                 <td className="muted">{s.building || '—'}</td>
                 <td className="num">
-                  <span className={`dot dot-${s.is_open ? s.crowd_level : 'closed'}`} />
+                  <span className={`dot dot-${s.open_now ? s.crowd_level : 'closed'}`} />
                   {t('minutes', { n: s.estimated_wait_minutes })}
                 </td>
                 <td className="num">{s.today_order_count}</td>
                 <td className="num">{t('items', { n: s.menu_item_count })}</td>
+                <td className="hours-cell">
+                  {s.has_hours ? (
+                    <>
+                      <div>{t('hoursToday', { h: rangesText(s.today_ranges, t) })}</div>
+                      <span className={`pill ${s.hours_verified ? 'pill-ok' : 'pill-warn'}`}>
+                        {s.hours_verified ? t('hoursVerified') : t('hoursEstimated')}
+                      </span>
+                      <button type="button" className="btn small" onClick={() => setViewHours(s)}>
+                        {t('hoursView')}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="muted">{t('hoursNone')}</span>
+                  )}
+                </td>
                 <td>
-                  <span className={`pill ${s.is_open ? 'pill-ok' : 'pill-off'}`}>{s.is_open ? t('open') : t('closed')}</span>
+                  <span className={`pill ${s.open_now ? 'pill-ok' : 'pill-off'}`}>
+                    {s.open_now ? t('open') : s.closed_reason === 'paused' ? t('paused') : t('closed')}
+                  </span>
                   {s.is_hidden && <span className="pill pill-warn">{t('hidden')}</span>}
                 </td>
                 <td className="actions">
@@ -97,6 +116,7 @@ export default function StoresPage() {
           </tbody>
         </table>
       </div>
+      {viewHours && <HoursDialog store={viewHours} onClose={() => setViewHours(null)} />}
       {editing && (
         <StoreDialog
           store={editing === 'new' ? null : editing}
@@ -108,6 +128,46 @@ export default function StoresPage() {
         />
       )}
     </section>
+  )
+}
+
+type TFn = ReturnType<typeof useI18n>['t']
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+const rangesText = (ranges: string[][], t: TFn) =>
+  ranges.length === 0 ? t('hoursClosedDay') : ranges.map(([a, b]) => `${a}–${b}`).join(t('hoursSep'))
+
+// 營業時間（唯讀）：每週時間表 + 查證狀態與來源。管理員不能改，店家自己在店家端改。
+function HoursDialog({ store, onClose }: { store: AdminStore; onClose: () => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div className="card dialog" onClick={(e) => e.stopPropagation()}>
+        <h3>
+          {t('hoursTitle')}・{store.name}{' '}
+          <span className={`pill ${store.hours_verified ? 'pill-ok' : 'pill-warn'}`}>
+            {store.hours_verified ? t('hoursVerified') : t('hoursEstimated')}
+          </span>
+        </h3>
+        <table className="table hours-table">
+          <tbody>
+            {DAYS.map((day) => (
+              <tr key={day}>
+                <th>{t(`day.${day}`)}</th>
+                <td>{rangesText(store.opening_hours?.[day] ?? [], t)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {store.hours_note && <p className="muted small">{t('hoursNote')}：{store.hours_note}</p>}
+        {store.hours_source && <p className="muted small hours-src">{t('hoursSource')}：{store.hours_source}</p>}
+        <p className="muted small">{t('hoursReadOnly')}</p>
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            {t('close')}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 

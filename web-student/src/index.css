@@ -682,3 +682,25 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .top10-bar { display: block; height: 5px; border-radius: 999px; background: var(--tag-bg); margin-top: 5px; overflow: hidden; }
 .top10-bar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--brand-soft), var(--brand)); }
 .top10-count { flex: none; font-weight: 700; font-size: 0.85rem; color: var(--link); white-space: nowrap; }
+
+/* ---- 營業時間 ---- */
+.hours-line { margin-top: 4px; }
+.status-hours { margin-top: 6px; font-size: 0.9rem; color: var(--muted); }
+.hours-card .row { align-items: center; }
+.hours-card h3 { margin: 0; }
+.badge.hours-ok { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+.badge.hours-est { background: color-mix(in srgb, #e8a33d 24%, transparent); color: var(--wait-yellow); }
+.hours-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.92rem; }
+.hours-table th { width: 3.2em; text-align: left; font-weight: 600; padding: 5px 4px; color: var(--muted); }
+.hours-table td { padding: 5px 4px; }
+.hours-table tr + tr { border-top: 1px solid var(--divider); }
+.hours-table tr.hours-today th, .hours-table tr.hours-today td { color: var(--fg); font-weight: 700; }
+.hours-table tr.hours-today { background: color-mix(in srgb, var(--brand-soft) 14%, transparent); }
+.hours-table tr.hours-off td { color: var(--muted); }
+.hours-source summary { cursor: pointer; }
+.hours-source p { margin: 6px 0 0; word-break: break-all; }
+.closed-notice, .closing-notice { margin: 8px 0; padding: 8px 10px; border-radius: 8px; font-size: 0.9rem; line-height: 1.5; }
+.closed-notice { background: var(--status-closed-bg); border: 1px solid var(--status-closed-border); color: var(--fg); }
+.closing-notice { background: var(--status-yellow-bg); border: 1px solid var(--status-yellow-border); color: var(--fg); }
+.map-popup-hours { margin-top: 2px; }
+

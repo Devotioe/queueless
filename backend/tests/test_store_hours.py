@@ -353,6 +353,20 @@ def test_fake_clock_freeze_ticking_and_format():
     assert clock.parse_fake_now("2026-12-14 12:10") == datetime(2026, 12, 14, 4, 10, tzinfo=timezone.utc)
 
 
+def test_fake_clock_anchor_keeps_separate_processes_in_sync(monkeypatch):
+    import time as _time
+
+    monkeypatch.setenv("QUEUELESS_FAKE_ANCHOR", str(_time.time() - 60))  # demo.py 一分鐘前啟動
+    clock.set_fake_now(None)
+    monkeypatch.setenv("QUEUELESS_FAKE_NOW", "2026-12-14 12:10")
+    monkeypatch.setenv("QUEUELESS_FAKE_FREEZE", "")
+    try:
+        assert local(clock.now()) == "2026-12-14 12:11"  # 12:10 + 一分鐘（不是又從 12:10 重數）
+    finally:
+        monkeypatch.undo()
+        clock.set_fake_now(DEFAULT_NOW, freeze=True)
+
+
 def test_models_and_orders_use_the_fake_clock(client, at):
     from app.models import utc_now
 

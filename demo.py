@@ -7,6 +7,9 @@
   python demo.py              # 重設成範例資料並啟動（每次 demo 前建議這樣開）
   python demo.py --keep-data  # 不重設資料庫，沿用上次的資料（也可用 -KeepData）
   python demo.py --lan        # 允許同一個 Wi-Fi 的手機連進來（會印出手機要開的網址；也可用 -Lan）
+  python demo.py --fake-now "2026-12-14 12:10"
+                              # 假裝現在是這個時間（台灣時間）：店家依營業時間開關，晚上或週末報告時用這個，才不會整排「休息中」
+                              # 時間會從那一刻開始照常流動；加 --fake-freeze 就停住不動（也可以先設環境變數 QUEUELESS_FAKE_NOW）
   python demo.py --port-base 9000
                               # port 被其他程式佔用時，整組換掉：後端 9000、學生端 9001、店家端 9002、管理端 9003
                               # （預設等於 --port-base 8760，但前端是 5760～5762；也可用 --port-base=9000 或 -PortBase 9000）
@@ -72,11 +75,23 @@ def fail(msg, code=1):
 def parse_args(argv):
     keep_data = lan = False
     port_base = None
+    fake_now = None
+    fake_freeze = False
     argv = list(argv)
     i = 0
     while i < len(argv):
         arg = argv[i]
         low = arg.lower()
+        if low.startswith(("--fake-now=", "-fakenow=")) or low in ("--fake-now", "-fakenow"):
+            if "=" in arg:
+                fake_now = arg.split("=", 1)[1]
+            else:
+                i += 1
+                if i >= len(argv):
+                    fail('--fake-now 後面要接時間，例如 --fake-now "2026-12-14 12:10"')
+                fake_now = argv[i]
+            i += 1
+            continue
         if low.startswith(("--port-base=", "-portbase=")):
             value = arg.split("=", 1)[1]
         elif low in ("--port-base", "-portbase"):
@@ -96,13 +111,39 @@ def parse_args(argv):
             keep_data = True
         elif low in ("--lan", "-lan"):
             lan = True
+        elif low in ("--fake-freeze", "-fakefreeze"):
+            fake_freeze = True
         elif low in ("-h", "--help", "-help", "/?"):
             say((__doc__ or "").strip())
             sys.exit(0)
         else:
-            fail(f"不認識的參數：{arg}（可用 --keep-data、--lan、--port-base N）")
+            fail(f"不認識的參數：{arg}（可用 --keep-data、--lan、--port-base N、--fake-now '2026-12-14 12:10'、--fake-freeze）")
         i += 1
-    return keep_data, lan, port_base
+    return keep_data, lan, port_base, fake_now, fake_freeze
+
+
+def apply_fake_clock(fake_now, fake_freeze):
+    """--fake-now / 環境變數 QUEUELESS_FAKE_NOW：整組服務（範例資料、後端）一起用假時間。回傳要印的說明；沒有假時間回傳 None。"""
+    if fake_now is not None:
+        os.environ["QUEUELESS_FAKE_NOW"] = fake_now
+    if fake_freeze:
+        os.environ["QUEUELESS_FAKE_FREEZE"] = "1"
+    text = os.environ.get("QUEUELESS_FAKE_NOW", "").strip()
+    if not text:
+        return None
+    os.environ["QUEUELESS_FAKE_ANCHOR"] = str(time.time())  # 範例資料和後端用同一個起點算「假的現在」
+    from datetime import datetime
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            when = datetime.strptime(text, fmt)
+            break
+        except ValueError:
+            continue
+    else:
+        fail(f'❌ 假時間格式要像 "2026-12-14 12:10"（台灣時間），收到：{text}')
+    freeze = os.environ.get("QUEUELESS_FAKE_FREEZE", "").strip().lower() in ("1", "true", "yes", "on")
+    weekday = "一二三四五六日"[when.weekday()]
+    return f"{when:%Y-%m-%d %H:%M}（週{weekday}，台灣時間）" + ("，時間停住不動" if freeze else "，從這一刻起照常流動")
 
 
 # ---------- 小工具 ----------
@@ -377,7 +418,8 @@ def check_old_schema(py):
 
 
 def main():
-    keep_data, lan, port_base = parse_args(sys.argv[1:])
+    keep_data, lan, port_base, fake_now, fake_freeze = parse_args(sys.argv[1:])
+    fake_clock = apply_fake_clock(fake_now, fake_freeze)
     backend_port, student_port, store_port, admin_port = ports_for(port_base)
 
     node = shutil.which("node")
@@ -465,6 +507,10 @@ def main():
     say(f"   ⚙️  API 文件 http://localhost:{backend_port}/docs")
     say(f"   ✨ AI 推薦  {ai_status()}")
     say(f"   🔐 Google 登入  {google_status(student_port)}")
+    if fake_clock:
+        say(f"   🕒 假時間  {fake_clock}（店家營業 / 休息、取餐預估都以這個時間為準）")
+    else:
+        say("   🕒 時間  用真實時間，店家依營業時間開關（晚上或週末大多休息中；簡報前可用 --fake-now '2026-12-14 12:10' 假裝是平日中午）")
     if ip:
         say(f"   📱 手機（同一個 Wi-Fi）學生端 http://{ip}:{student_port}　店家端 http://{ip}:{store_port}　管理端 http://{ip}:{admin_port}")
     say("   🔑 demo 帳號（課堂等級登入，走一般 HTTP，別用真實密碼）：")

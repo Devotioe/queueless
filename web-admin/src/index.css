@@ -151,3 +151,9 @@ textarea { resize: vertical; }
   .grid2 { grid-template-columns: 1fr; }
   .span2 { grid-column: auto; }
 }
+
+/* ---- 營業時間 ---- */
+.hours-cell { min-width: 190px; }
+.hours-cell .btn { margin-left: 4px; }
+.hours-table th { width: 5em; }
+.hours-src { word-break: break-all; }

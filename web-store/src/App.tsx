@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import CallingScreen from './CallingScreen'
 import CostsPage from './CostsPage'
+import HoursPage from './HoursPage'
 import CounterPage from './CounterPage'
 import OrderBoard from './OrderBoard'
 import ReportsPage from './ReportsPage'
@@ -21,10 +22,10 @@ const urlStoreId = (): number | null => {
 
 // 畫面用網址的 # 切換（#counter / #board / #calling / #reports / #costs），重新整理也會留在同一個畫面，
 // 叫號螢幕可以直接在另一個視窗開 http://localhost:5761/#calling 投影出來
-type Tab = 'counter' | 'board' | 'calling' | 'reports' | 'costs'
+type Tab = 'counter' | 'board' | 'calling' | 'hours' | 'reports' | 'costs'
 const readTab = (): Tab => {
   const hash = window.location.hash.replace('#', '')
-  return hash === 'counter' || hash === 'calling' || hash === 'reports' || hash === 'costs' ? hash : 'board'
+  return hash === 'counter' || hash === 'calling' || hash === 'hours' || hash === 'reports' || hash === 'costs' ? hash : 'board'
 }
 
 export default function App() {
@@ -111,7 +112,7 @@ function StoreApp() {
 
   const store = admin && admin.id === storeId ? admin : null
   // 店家的營收、成本、盈餘是店家的隱私：管理員看不到「營業報表」「品項設定」，直接開 #reports / #costs 也只會回到看板
-  const tabs: Tab[] = isAdmin ? ['counter', 'board', 'calling'] : ['counter', 'board', 'calling', 'reports', 'costs']
+  const tabs: Tab[] = isAdmin ? ['counter', 'board', 'calling', 'hours'] : ['counter', 'board', 'calling', 'hours', 'reports', 'costs']
   const shownTab: Tab = isAdmin && (tab === 'reports' || tab === 'costs') ? 'board' : tab
 
   // 叫號螢幕：全螢幕大字，適合投影，不顯示後台的其他東西
@@ -159,15 +160,18 @@ function StoreApp() {
                     ? t('tabBoard')
                     : name === 'calling'
                       ? t('tabCalling')
-                      : name === 'reports'
-                        ? t('tabReports')
-                        : t('tabCosts')}
+                      : name === 'hours'
+                        ? t('tabHours')
+                        : name === 'reports'
+                          ? t('tabReports')
+                          : t('tabCosts')}
               </button>
             ))}
           </nav>
           <StorePanel store={store} onChange={setAdmin} />
           {shownTab === 'counter' && <CounterPage key={store.id} store={store} onOrdered={loadAdmin} />}
           {shownTab === 'board' && <OrderBoard key={store.id} store={store} onChanged={loadAdmin} />}
+          {shownTab === 'hours' && <HoursPage key={store.id} store={store} readOnly={isAdmin} onSaved={setAdmin} />}
           {shownTab === 'reports' && <ReportsPage key={store.id} store={store} onGoCosts={() => go('costs')} />}
           {shownTab === 'costs' && <CostsPage key={store.id} store={store} />}
         </>

@@ -19,7 +19,19 @@ export interface Store {
   latitude: number | null
   longitude: number | null
   description: string
-  is_open: boolean
+  is_open: boolean // 店家的「暫停接單」開關（false = 暫停）。要不要顯示可以點餐請看 open_now
+  // ---- 營業時間（後端用台灣時間算好；沒營業時間資料的店 has_hours = false，不限制點餐）----
+  open_now: boolean // 現在能不能點餐 = 沒暫停 + 在營業時間內
+  closed_reason: 'paused' | 'hours' | null
+  has_hours: boolean
+  opening_hours: Record<string, string[][]> | null // mon..sun → [[開始, 結束], ...]；公休 = []
+  today_ranges: string[][]
+  closes_at: string | null // 營業中：這一段幾點打烊（UTC ISO）
+  next_open_at: string | null // 休息中：下次開門（UTC ISO）
+  hours_verified: boolean
+  hours_source: string
+  hours_note: string
+  server_now: string | null // 後端現在的時間（demo 時可能是假時間）
   estimated_wait_minutes: number // 系統預估：還沒做好的每一張單 Σ（品項預設製餐時間 × 份數）
   crowd_level: CrowdLevel
   active_order_count: number // 還沒做好的訂單（線上 + 櫃台）
@@ -141,6 +153,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       const body = await res.json()
       if (typeof body.detail === 'string') message = body.detail
+      else if (body.detail && typeof body.detail.message_zh === 'string') {
+        // 營業時間相關的 409：{ code, message_zh, message_en, ... }。中文當訊息本身，英文記起來給 tError 查
+        message = body.detail.message_zh
+        if (typeof body.detail.message_en === 'string') ENGLISH_ERRORS.set(message, body.detail.message_en)
+      }
     } catch {
       // 回應不是 JSON，就用預設訊息
     }
@@ -149,6 +166,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 204) return null as T
   return res.json() as Promise<T>
 }
+
+// 後端有附英文版的錯誤訊息（中文訊息 → 英文訊息），i18n 的 tError 會查這張表
+export const ENGLISH_ERRORS = new Map<string, string>()
 
 function parseTime(iso: string): Date {
   const hasZone = /[zZ]|[+-]\d\d:\d\d$/.test(iso)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createOrder, formatPhone, getMenu, type MenuItem, type Order, type Store } from './api'
 import { useAuth } from './auth'
 import { hrefs, navigate } from './route'
+import { closesAtText, minutesToClose, nextOpenText } from './hours'
 import { useI18n } from './i18n'
 
 interface Props {
@@ -46,6 +47,7 @@ export default function OrderSection({ store, onOrdered }: Props) {
 
   const total = menu.reduce((sum, item) => sum + item.price * (cart[item.id] ?? 0), 0)
   const hasItems = Object.keys(cart).length > 0
+  const closingIn = minutesToClose(store) // 營業中：離打烊幾分鐘（店家頁每 5 秒重抓，中途打烊會馬上變成休息中並鎖住下單；購物車留在 sessionStorage）
 
   const submit = async () => {
     setError('')
@@ -67,7 +69,17 @@ export default function OrderSection({ store, onOrdered }: Props) {
   return (
     <div className="card">
       <h3>{t('menuTitle')}</h3>
-      {!store.is_open && <p className="muted">{t('closedNoOrder')}</p>}
+      {!store.open_now && (
+        <p className="closed-notice">
+          {store.closed_reason === 'paused'
+            ? t('closedNoOrder')
+            : t('closedNowOrder', { next: nextOpenText(store, t) ?? '' })}
+          {hasItems && ` ${t('cartKept')}`}
+        </p>
+      )}
+      {store.open_now && closingIn !== null && closingIn <= 30 && closesAtText(store) && (
+        <p className="closing-notice">⏰ {t('closingSoonOrder', { time: closesAtText(store) ?? '', n: Math.max(closingIn, 0) })}</p>
+      )}
       {menu.map((item) => (
         <div key={item.id} className="row menu-row">
           <div>
@@ -80,7 +92,7 @@ export default function OrderSection({ store, onOrdered }: Props) {
                 −
               </button>
               <span>{cart[item.id] ?? 0}</span>
-              <button onClick={() => changeQty(item.id, 1)} disabled={!store.is_open} aria-label="+">
+              <button onClick={() => changeQty(item.id, 1)} disabled={!store.open_now} aria-label="+">
                 ＋
               </button>
             </div>
@@ -105,7 +117,7 @@ export default function OrderSection({ store, onOrdered }: Props) {
       {error && <p className="error">{tError(error)}</p>}
       <button
         className="primary"
-        disabled={!store.is_open || !hasItems || !account || submitting}
+        disabled={!store.open_now || !hasItems || !account || submitting}
         onClick={submit}
       >
         {submitting ? t('submitting') : t('placeOrder', { n: total })}

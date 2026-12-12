@@ -33,6 +33,8 @@ from app.models import (
     TopStore,
 )
 from app.phone import normalize_name, normalize_phone
+from app import clock
+from app.hours import hours_status
 from app.services import business_date, store_to_read
 
 router = APIRouter(prefix="/admin", tags=["管理端 Admin"], dependencies=[Depends(current_admin)])
@@ -65,7 +67,7 @@ def overview(session: Session = Depends(get_session)):
         today_online_orders=sum(1 for o in today_orders if o.source == "online"),
         active_orders=active,
         stores_total=len(stores),
-        stores_open=sum(1 for s in stores if s.is_open and not s.is_hidden),
+        stores_open=sum(1 for s in stores if s.is_open and not s.is_hidden and hours_status(s.opening_hours, clock.now()).open_now),  # 沒暫停 + 在營業時間內
         stores_hidden=sum(1 for s in stores if s.is_hidden),
         students_registered=role_counts.get(Role.student, 0),
         store_accounts=role_counts.get(Role.store, 0),

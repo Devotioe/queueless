@@ -1,6 +1,7 @@
 import RatingBadge from './RatingBadge'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { getCategories, getStores, type CrowdLevel, type Store } from './api'
+import { hoursLine, stateLabel } from './hours'
 import { useI18n } from './i18n'
 
 // 地圖用到 Leaflet + MapLibre，比較大，所以切到「地圖」分頁時才載入（lazy）
@@ -98,21 +99,22 @@ export default function StoreList({ view: homeView, onSelectStore }: Props) {
         <button key={store.id} className="card store-card" onClick={() => onSelectStore(store.id)}>
           <div className="row">
             <div className="name-line">
-              <span className={`dot dot-${store.is_open ? store.crowd_level : 'closed'}`} />
+              <span className={`dot dot-${store.open_now ? store.crowd_level : 'closed'}`} />
               <strong>{store.name}</strong>
               <span className="tag">{store.category}</span>
               <RatingBadge store={store} />
             </div>
-            {store.is_open ? (
+            {store.open_now ? (
               <span className={`wait wait-${store.crowd_level}`}>
                 {store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: store.estimated_wait_minutes })}
               </span>
             ) : (
-              <span className="badge closed">{t('closed')}</span>
+              <span className="badge closed">{stateLabel(store, t)}</span>
             )}
           </div>
           <div className="muted">📍 {store.building}</div>
-          {store.is_open && (
+          {store.has_hours && <div className="muted small hours-line">🕒 {hoursLine(store, t)}</div>}
+          {store.open_now && (
             <div className="muted small">
               {t(`crowd.${store.crowd_level}`)}・
               {store.active_order_count > 0 ? t('queueLine', { n: store.active_order_count }) : t('queueEmpty')}

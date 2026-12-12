@@ -16,8 +16,17 @@ export interface AdminStore {
   latitude: number | null
   longitude: number | null
   description: string
-  is_open: boolean
+  is_open: boolean // 「暫停接單」開關（false = 暫停）
   is_hidden: boolean
+  // ---- 營業時間（只能看；店家自己在店家端改）----
+  open_now: boolean // 現在能不能點餐 = 沒暫停 + 在營業時間內
+  closed_reason: 'paused' | 'hours' | null
+  has_hours: boolean
+  opening_hours: Record<string, string[][]> | null
+  today_ranges: string[][]
+  hours_verified: boolean
+  hours_source: string
+  hours_note: string
   estimated_wait_minutes: number
   actual_avg_wait_minutes: number
   crowd_level: CrowdLevel

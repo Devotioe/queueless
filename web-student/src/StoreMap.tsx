@@ -9,6 +9,7 @@ import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import '@maplibre/maplibre-gl-leaflet'
 import type { Store } from './api'
+import { hoursLine, stateLabel } from './hours'
 import { useI18n } from './i18n'
 import { useTheme } from './theme'
 import { loadBasemapStyle } from './mapStyle'
@@ -37,7 +38,7 @@ maplibregl.setWorkerUrl(workerUrl)
 
 const FIT_PADDING: L.PointTuple = [32, 32]
 
-const statusOf = (s: Store): Status => (s.is_open ? s.crowd_level : 'closed')
+const statusOf = (s: Store): Status => (s.open_now ? s.crowd_level : 'closed')
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -332,12 +333,12 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
       const rows = group
         .map((s) => {
           const st = statusOf(s)
-          const wait = !s.is_open
-            ? `<span class="badge closed">${escapeHtml(t('closed'))}</span>`
+          const wait = !s.open_now
+            ? `<span class="badge closed">${escapeHtml(stateLabel(s, t))}</span>`
             : `<span class="wait wait-${s.crowd_level}">${escapeHtml(
                 s.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMinutes', { n: s.estimated_wait_minutes }),
               )}</span>`
-          const crowd = s.is_open ? `・${escapeHtml(t(`crowd.${s.crowd_level}`))}` : ''
+          const crowd = s.open_now ? `・${escapeHtml(t(`crowd.${s.crowd_level}`))}` : ''
           const rating = ratingText(s)
           const ratingHtml = rating
             ? ` <span class="rating-badge" title="${escapeHtml(t('ratingTitle', { date: s.ratings_as_of ?? '' }))}">${escapeHtml(rating)}</span>`
@@ -348,6 +349,7 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
               ${wait}
             </div>
             <div class="muted small map-popup-sub">📍 ${escapeHtml(s.building)}${crowd}${ratingHtml}</div>
+            ${s.has_hours ? `<div class="muted small map-popup-hours">🕒 ${escapeHtml(hoursLine(s, t))}</div>` : ''}
             <button type="button" class="map-popup-btn" data-store-id="${s.id}">${escapeHtml(t('mapOrder'))} →</button>
           </div>`
         })

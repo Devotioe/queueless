@@ -19,6 +19,9 @@ BUSINESS_TZ = timezone(timedelta(hours=config.BUSINESS_UTC_OFFSET_HOURS))
 
 ENV_FAKE_NOW = "QUEUELESS_FAKE_NOW"
 ENV_FAKE_FREEZE = "QUEUELESS_FAKE_FREEZE"
+# demo.py 啟動時記下的真實時間（epoch 秒）：範例資料腳本和後端是不同的程序、啟動時間差幾十秒，
+# 都用同一個起點算，兩邊的「現在」才會一致。沒設就用這個程序第一次讀時鐘的時間。
+ENV_FAKE_ANCHOR = "QUEUELESS_FAKE_ANCHOR"
 
 # (設定字串, 凍結?) → 假時間比真實時間「多」多少（凍結時改存固定時刻）
 _cache: tuple[tuple[str, bool], timedelta | datetime] | None = None
@@ -65,7 +68,13 @@ def now() -> datetime:
     key = (text, freeze)
     if _cache is None or _cache[0] != key:
         fake = parse_fake_now(text)
-        _cache = (key, fake if freeze else fake - real_now())
+        anchor = real_now()
+        if _override is None and os.getenv(ENV_FAKE_ANCHOR, "").strip():
+            try:
+                anchor = datetime.fromtimestamp(float(os.environ[ENV_FAKE_ANCHOR]), timezone.utc)
+            except ValueError:
+                pass
+        _cache = (key, fake if freeze else fake - anchor)
     value = _cache[1]
     return value if isinstance(value, datetime) else real_now() + value
 

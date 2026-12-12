@@ -84,6 +84,7 @@ export default function CounterPage({ store, onOrdered }: Props) {
         <h3 className="section-title">{t('counterTitle')}</h3>
         <p className="muted">{t('counterHint')}</p>
         {!store.is_open && <p className="error">{t('closedNoOrder')}</p>}
+        {store.is_open && !store.open_now && <p className="muted">{t('closedByHoursCounter')}</p>}
         <div className="menu-grid">
           {menu.map((item) => (
             <button

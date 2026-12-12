@@ -4,6 +4,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
 export type Lang = 'zh-TW' | 'en'
+import { ENGLISH_ERRORS } from './api'
+
 const LANG_KEY = 'queueless.lang'
 
 const zh = {
@@ -178,6 +180,32 @@ const zh = {
   nowCallingNone: '目前沒有叫號',
   menuTitle: '🧾 菜單 / 線上點餐',
   closedNoOrder: '店家暫停接單，現在不能點餐',
+  openNow: '營業中',
+  pausedNow: '暫停接單',
+  pausedLine: '店家暫停接單中',
+  todayHours: '今日 {h}',
+  hoursClosedDay: '公休',
+  hoursSep: '、',
+  opensAt: '{when} 開門',
+  noOpenThisWeek: '本週沒有營業時間',
+  whenToday: '今天 {time}',
+  whenTomorrow: '明天 {time}',
+  whenDay: '週{day} {time}',
+  closingSoon: '{time} 打烊（剩 {n} 分鐘）',
+  closedNowOrder: '休息中，現在不能點餐。{next}',
+  cartKept: '購物車的餐點先幫你留著。',
+  closingSoonOrder: '{time} 打烊（剩 {n} 分鐘）。預計做不完的訂單會被擋下，建議現在就下單。',
+  weeklyHours: '🕒 營業時間',
+  hoursVerified: '✓ 已查證',
+  hoursEstimated: '估計值',
+  hoursSource: '來源',
+  'day.mon': '一',
+  'day.tue': '二',
+  'day.wed': '三',
+  'day.thu': '四',
+  'day.fri': '五',
+  'day.sat': '六',
+  'day.sun': '日',
   soldOut: '賣完了',
   name: '姓名',
   namePlaceholder: '例如 陳小美',
@@ -483,6 +511,32 @@ const en: Record<Key, string> = {
   nowCallingNone: 'No numbers called right now',
   menuTitle: '🧾 Menu / order online',
   closedNoOrder: 'This shop has paused ordering',
+  openNow: 'Open now',
+  pausedNow: 'Paused',
+  pausedLine: 'Shop has paused orders',
+  todayHours: 'Today {h}',
+  hoursClosedDay: 'Closed',
+  hoursSep: ', ',
+  opensAt: 'Opens {when}',
+  noOpenThisWeek: 'No opening hours this week',
+  whenToday: 'today {time}',
+  whenTomorrow: 'tomorrow {time}',
+  whenDay: '{day} {time}',
+  closingSoon: 'closes {time} ({n} min left)',
+  closedNowOrder: 'Closed right now — ordering is unavailable. {next}',
+  cartKept: 'Your cart is saved.',
+  closingSoonOrder: 'Closes at {time} ({n} min left). Orders that cannot be finished before closing are declined, so order now.',
+  weeklyHours: '🕒 Opening hours',
+  hoursVerified: '✓ Verified',
+  hoursEstimated: 'Estimated',
+  hoursSource: 'Source',
+  'day.mon': 'Mon',
+  'day.tue': 'Tue',
+  'day.wed': 'Wed',
+  'day.thu': 'Thu',
+  'day.fri': 'Fri',
+  'day.sat': 'Sat',
+  'day.sun': 'Sun',
   soldOut: 'Sold out',
   name: 'Name',
   namePlaceholder: 'e.g. Chen Xiaomei',
@@ -681,7 +735,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     for (const [k, v] of Object.entries(vars ?? {})) text = text.split(`{${k}}`).join(String(v))
     return text
   }
-  const tError = (message: string) => (lang === 'en' ? (ERRORS_EN[message] ?? message) : message)
+  const tError = (message: string) => (lang === 'en' ? (ERRORS_EN[message] ?? ENGLISH_ERRORS.get(message) ?? message) : message)
   return <I18nContext.Provider value={{ lang, setLang, t, tError }}>{children}</I18nContext.Provider>
 }
 

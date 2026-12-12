@@ -26,7 +26,19 @@ export interface Store {
   tags: string[]
   building: string
   description: string
-  is_open: boolean
+  is_open: boolean // 「暫停接單」開關（false = 暫停）
+  // ---- 營業時間（後端用台灣時間算好）----
+  open_now: boolean // 現在能不能點餐 = 沒暫停 + 在營業時間內
+  closed_reason: 'paused' | 'hours' | null
+  has_hours: boolean
+  opening_hours: Record<string, string[][]> | null // mon..sun → [[開始, 結束], ...]；公休 = []
+  today_ranges: string[][]
+  closes_at: string | null
+  next_open_at: string | null
+  hours_verified: boolean
+  hours_source: string
+  hours_note: string
+  server_now: string | null
   estimated_wait_minutes: number
   crowd_level: CrowdLevel
   active_order_count: number
@@ -161,6 +173,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       const body = await res.json()
       if (typeof body.detail === 'string') message = body.detail
+      else if (body.detail && typeof body.detail.message_zh === 'string') {
+        // 營業時間 / 暫停接單的 409：{ code, message_zh, message_en, ... }
+        message = body.detail.message_zh
+        if (typeof body.detail.message_en === 'string') ENGLISH_ERRORS.set(message, body.detail.message_en)
+      }
     } catch {
       // 回應不是 JSON，就用預設訊息
     }
@@ -169,6 +186,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 204) return null as T
   return res.json() as Promise<T>
 }
+
+// 後端有附英文版的錯誤訊息（中文 → 英文），i18n 的 tError 會查這張表
+export const ENGLISH_ERRORS = new Map<string, string>()
 
 function parseTime(iso: string): Date {
   const hasZone = /[zZ]|[+-]\d\d:\d\d$/.test(iso)
@@ -201,6 +221,13 @@ export const updateOrderStatus = (storeId: number, orderId: number, status: Orde
   request<Order>(`/store/${storeId}/orders/${orderId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })
 export const setStoreOpen = (storeId: number, isOpen: boolean) =>
   request<StoreAdmin>(`/store/${storeId}/open`, { method: 'PATCH', body: JSON.stringify({ is_open: isOpen }) })
+
+// 店家設定自己的每週營業時間（傳 null = 清除，不限制點餐）；管理員呼叫會得到 403
+export const setStoreHours = (storeId: number, week: Record<string, string[][]> | null, note: string) =>
+  request<StoreAdmin>(`/store/${storeId}/hours`, {
+    method: 'PUT',
+    body: JSON.stringify({ opening_hours: week, hours_note: note }),
+  })
 
 // ---- 品項成本與報表：全部只呼叫「自己的」後端（API_BASE_URL），沒有任何第三方 / 外部服務 ----
 export const getMenuAdmin = (storeId: number) => request<MenuItemAdmin[]>(`/store/${storeId}/menu`)

@@ -2,6 +2,8 @@ import RatingBadge from './RatingBadge'
 import { useCallback, useEffect, useState } from 'react'
 import OrderSection from './OrderSection'
 import { formatNumber, getStore, type Order, type StoreDetail } from './api'
+import HoursCard from './HoursCard'
+import { hoursLine, nextOpenText, stateLabel } from './hours'
 import { useI18n } from './i18n'
 
 interface Props {
@@ -47,8 +49,8 @@ export default function StoreDetailPage({ storeId, onBack, onOrdered }: Props) {
           </p>
           <RatingBadge store={store} />
 
-          <div className={`card status-card status-${store.is_open ? store.crowd_level : 'closed'}`}>
-            {store.is_open ? (
+          <div className={`card status-card status-${store.open_now ? store.crowd_level : 'closed'}`}>
+            {store.open_now ? (
               <>
                 <div className="big">
                   {store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMinutes', { n: store.estimated_wait_minutes })}
@@ -61,9 +63,17 @@ export default function StoreDetailPage({ storeId, onBack, onOrdered }: Props) {
                 </div>
               </>
             ) : (
-              <div className="big">{t('closed')}</div>
+              <>
+                <div className="big">{stateLabel(store, t)}</div>
+                {nextOpenText(store, t) && <div>{nextOpenText(store, t)}</div>}
+              </>
+            )}
+            {store.open_now && store.has_hours && (
+              <div className="status-hours">🕒 {hoursLine(store, t)}</div>
             )}
           </div>
+
+          <HoursCard store={store} />
 
           <div className="card calling-strip">
             {store.now_calling.length > 0 ? (

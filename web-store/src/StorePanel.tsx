@@ -28,10 +28,15 @@ export default function StorePanel({ store, onChange }: Props) {
   const fmt = (n: number) => (n === 0 ? t('noWait') : t('aboutMinutes', { n }))
 
   return (
-    <div className={`crowd-panel crowd-${store.is_open ? store.crowd_level : 'closed'}`}>
+    <div className={`crowd-panel crowd-${store.open_now ? store.crowd_level : 'closed'}`}>
       <div className="panel-top">
         <div>
           <h2 className="store-name">{store.name}</h2>
+          {store.has_hours && (
+            <div className="muted small panel-state">
+              {store.open_now ? t('panelOpenNow') : store.closed_reason === 'paused' ? t('panelPaused') : t('panelClosedHours')}
+            </div>
+          )}
         </div>
         <button className={store.is_open ? 'open-btn is-open' : 'open-btn'} onClick={() => run(() => setStoreOpen(store.id, !store.is_open))}>
           {store.is_open ? t('openOn') : t('openOff')}
