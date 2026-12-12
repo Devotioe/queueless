@@ -18,7 +18,7 @@
 - 🧭 **底部分頁列**（學生端）：四個分頁固定在畫面底部（有 safe-area 留白、SVG 線條圖示、目前分頁會亮起，淺色 / 暗色都有）：**列表**（預設，`#list`）、**地圖**（`#map`）、**AI 推薦**（`#foryou`，四角星芒圖示）、**我的**（`#me`）。頁首只留標題：原本的 ☰ 選單和 ⚙️ 設定都收進「**我的**」分頁（帳號、點數、訂單與點餐紀錄，以及語言和淺色 / 暗色 / 跟隨系統）。分頁記在網址 hash 裡，所以重新整理、貼連結、瀏覽器上一頁都正常（`#me/account`、`#me/points`、`#me/orders`、`#store/6?from=foryou`、`#order/12`），從店家頁或訂單頁返回會回到原本的分頁。店家菜單 / 結帳頁不顯示分頁列
 - ✨ **為你推薦**（「**AI 推薦**」分頁，`GET /recommendations`）：**規則式加權打分，不是 AI 模型、也沒有用 LLM**，課堂上可以逐項解釋。用你自己的點餐紀錄（類別、品項、價位）、各店目前的等待時間（系統預估）和擁擠程度（休息中的店不會被推薦）、距離（瀏覽器允許定位就用你的位置，否則以政大正門為準）、時段（早上 → 早午餐、下午 → 飲料、深夜 → 宵夜）。分成三排：**現在不用等**、**跟你常吃的很像**（分流：你常吃的店很擠時，推薦類似又快很多的店，例如「阿關麵店現在要 28 分，大隻佬食堂也有牛肉麵，只要 8 分」）、**換換口味**（你還沒試過的類別）。每張卡片都有一句理由。沒有點餐紀錄時退回「**大家常點 + 不用等**」，並溫和地說明。公式見下方
 - 🔐 **帳號**（`/auth`）：學生用手機 + 密碼註冊 / 登入（點餐、點數、訂單紀錄要登入；瀏覽、地圖、推薦不用）。每個**店家帳號**在店家端只看得到自己的店；叫號螢幕維持公開。密碼存 PBKDF2 雜湊，登入用 Bearer token。
-- 🛠️ **管理端**（`web-admin`，port 5175）：**總覽**（今天訂單、營收、進行中訂單、營業中店家、註冊學生、最熱門的店）、**店家管理**（新增 / 編輯 / 營業或暫停 / 對學生隱藏）、**帳號管理**（依角色篩選、建立店家帳號、重設密碼、停用 / 啟用、改角色）。中英雙語，有淺色 / 暗色 / 跟隨系統。
+- 🛠️ **管理端**（`web-admin`，port 5762）：**總覽**（今天訂單、營收、進行中訂單、營業中店家、註冊學生、最熱門的店）、**店家管理**（新增 / 編輯 / 營業或暫停 / 對學生隱藏）、**帳號管理**（依角色篩選、建立店家帳號、重設密碼、停用 / 啟用、改角色）。中英雙語，有淺色 / 暗色 / 跟隨系統。
 - 🌐 兩個前端（含叫號螢幕）都支援**繁體中文 / English**：店家端點 ⚙️ 齒輪，學生端到「我的」分頁切換，選擇會記在瀏覽器；第一次來會跟著瀏覽器語言（非英文就用繁中）。店名、菜名維持中文。學生用**姓名 + 台灣手機號碼**辨識自己（不是學號）
 
 > ⚠️ 目前是 MVP，帳號是**課堂等級**：學生用**台灣手機號碼**（09xxxxxxxx）+ 密碼登入，每家店有自己的店家帳號，管理員用另一個管理端。全部走區網的一般 HTTP，請不要用真實密碼。店家看板會顯示姓名和遮罩後的手機（例如 0912-***-678）。
@@ -53,11 +53,11 @@ queueless/
 │   │       └── admin.py   /admin：總覽、店家管理、帳號管理 —— 只有管理員
 │   ├── seed.py            放範例資料（19 家政大周邊真實店名，含示範菜單、訂單、成本與品項製餐時間）
 │   └── requirements.txt   Python 套件清單
-├── web-student/      學生端網頁：React + TypeScript + Vite（手機優先）  → port 5173
-├── web-store/        店家端網頁：React + TypeScript + Vite（平板/電腦） → port 5174
+├── web-student/      學生端網頁：React + TypeScript + Vite（手機優先）  → port 5760
+├── web-store/        店家端網頁：React + TypeScript + Vite（平板/電腦） → port 5761
 │                     （#counter / #board / #calling / #reports / #costs；要先登入，
-│                     叫號螢幕例外：http://localhost:5174/?store=6#calling 公開）
-└── web-admin/        管理端網頁：React + TypeScript + Vite（電腦）      → port 5175
+│                     叫號螢幕例外：http://localhost:5761/?store=6#calling 公開）
+└── web-admin/        管理端網頁：React + TypeScript + Vite（電腦）      → port 5762
                       （#overview / #stores / #accounts；只有管理員能登入）
 ```
 
@@ -65,11 +65,11 @@ queueless/
 
 ```
  學生的手機             店家的平板/電腦              管理員的電腦
- web-student (5173)     web-store (5174)            web-admin (5175)
+ web-student (5760)     web-store (5761)            web-admin (5762)
         │        HTTP + JSON (fetch) + Authorization: Bearer <token>
         └────────────────────┬──────────────────────────┘
                        ▼
-              backend (FastAPI, 8000)
+              backend (FastAPI, 8760)
                        │ SQLModel
                        ▼
                SQLite：queueless.db
@@ -78,7 +78,7 @@ queueless/
 - 兩個前端**不會直接碰資料庫**，只會用 `fetch()` 呼叫後端的 API（網址 + JSON）。
 - 後端負責檢查資料、計算等待時間、存進資料庫，再把結果用 JSON 回傳。
 - 前端每隔幾秒重新問一次後端（叫做 **polling 輪詢**），畫面就會自動更新。
-- 因為前端（5173/5174/5175）和後端（8000）是不同的網址，後端有設定 **CORS** 允許它們呼叫。
+- 因為前端（5760/5761/5762）和後端（8760）是不同的網址，後端有設定 **CORS** 允許它們呼叫。
 
 ### 帳號與角色（`backend/app/auth.py`）
 
@@ -127,7 +127,7 @@ queueless/
   - **走路時間**（5 / 10 / 15+ 分鐘）→ 距離分數的滿分距離從固定 1.2 公里改成 0.4 / 0.8 / 1.2 公里；超過 0.6 / 1.2 公里的店直接不推薦（15+ 不過濾；過濾後開著的店不到 3 家就不過濾）。
   - **飲食限制**（不吃辣 / 素食 / 不吃牛 / 不吃海鮮）→ 過濾。資料庫沒有「辣度」「素食」欄位，所以是**用品項名稱 + 店名 / 類別 / 標籤做關鍵字比對**：店名或標籤直接命中、或一半以上品項命中就不推薦（素食：素食品項不到一半、而且沒有明確的「素 / 蔬」品項）；只有部分品項命中的店會保留，但分數 × 0.9。這只是輔助，不是保證，點餐前還是要看品項。「AI 推薦」頁會告訴你因此隱藏了幾家。
   - 卡片上會有小標籤（你的最愛類別 / 在你的預算內 / 走得到 / 有素食選擇）。沒填偏好的人完全不受影響。
-- 試用：用 陳小美 / 0912-345-678 點幾次餐（例如阿關麵店的牛肉麵），再打開「AI 推薦」分頁。種子資料不會給 demo 學生任何點餐紀錄。網址加 `?hour=23`（例如 `http://localhost:5173/?hour=23#foryou`）可以看宵夜時段的排序。
+- 試用：用 陳小美 / 0912-345-678 點幾次餐（例如阿關麵店的牛肉麵），再打開「AI 推薦」分頁。種子資料不會給 demo 學生任何點餐紀錄。網址加 `?hour=23`（例如 `http://localhost:5760/?hour=23#foryou`）可以看宵夜時段的排序。
 
 ## 最快的方式：一鍵啟動
 
@@ -137,18 +137,21 @@ queueless/
 python demo.py              # 重設範例資料，啟動後端 + 三個前端（Ctrl+C 全部關掉）
 python demo.py --keep-data  # 保留現有資料庫
 python demo.py --lan        # 同一個 Wi-Fi 的手機也能連
+python demo.py --port-base 9000  # port 跟其他 project 撞到時，整組換掉
 ```
 
 Mac 如果沒有 `python` 這個指令，改打 `python3 demo.py`。第一次執行會自動安裝套件（需要網路），學生端會用預設瀏覽器自動打開。課堂 demo 流程請看 [DEMO.md](DEMO.md)。
+
+**Port**：預設後端 **8760**、學生端 **5760**、店家端 **5761**、管理端 **5762**（故意避開常見的 8000 / 5173～5175，才不會跟其他 project 撞到）。如果還是被佔用，用 `--port-base N` 整組換掉：後端 = **N**、學生端 = **N+1**、店家端 = **N+2**、管理端 = **N+3**（例如 `--port-base 9000` → 9000 / 9001 / 9002 / 9003）。`demo.py` 會把 port 傳給前端（`QUEUELESS_WEB_PORT`、`VITE_API_PORT`）和後端的 CORS 允許清單（`QUEUELESS_FRONTEND_PORTS`），所以換了 port 前端還是找得到後端。`--port-base` 可以和 `--lan`、`--keep-data` 一起用。如果自己手動啟動，後端要加 `--port 8760`（uvicorn 預設是 8000）：`uvicorn app.main:app --reload --port 8760`；前端若用非預設 port，後端要設 `QUEUELESS_FRONTEND_PORTS`。前端的開發 port 可以用 `QUEUELESS_WEB_PORT` 指定，要連的後端 port 可以用 `VITE_API_PORT` 指定。
 
 demo 帳號（`demo.py` 啟動時也會印出來）：
 
 | 哪一端 | 網址 | 帳號 / 密碼 |
 | --- | --- | --- |
-| 學生端 | <http://localhost:5173> | `0912-345-678` / `demo1234`（陳小美，沒有任何訂單），也可以自己註冊 |
-| 店家端 | <http://localhost:5174> | `store6` / `store123`（大隻佬食堂）；每家店都是 `store<店家編號>` / `store123` |
-| 叫號螢幕 | <http://localhost:5174/?store=6#calling> | 不用登入 |
-| 管理端 | <http://localhost:5175> | `admin` / `admin123` |
+| 學生端 | <http://localhost:5760> | `0912-345-678` / `demo1234`（陳小美，沒有任何訂單），也可以自己註冊 |
+| 店家端 | <http://localhost:5761> | `store6` / `store123`（大隻佬食堂）；每家店都是 `store<店家編號>` / `store123` |
+| 叫號螢幕 | <http://localhost:5761/?store=6#calling> | 不用登入 |
+| 管理端 | <http://localhost:5762> | `admin` / `admin123` |
 
 ## 第一次執行（一步一步來）
 
@@ -171,10 +174,10 @@ python3 -m venv .venv            # 建立虛擬環境（只要做一次）
 source .venv/bin/activate        # 啟用虛擬環境（每次開新終端機都要做；成功的話前面會出現 (.venv)）
 pip install -r requirements.txt  # 安裝套件（只要做一次，或 requirements.txt 有改時）
 python seed.py                   # 放範例資料（⚠️ 會清空資料庫）
-uvicorn app.main:app --reload    # 啟動！改程式碼會自動重啟
+uvicorn app.main:app --reload --port 8760    # 啟動！改程式碼會自動重啟
 ```
 
-打開 <http://localhost:8000/docs> 可以看到**自動產生的 API 文件**，每個 API 都能直接按「Try it out」測試，學後端超好用。
+打開 <http://localhost:8760/docs> 可以看到**自動產生的 API 文件**，每個 API 都能直接按「Try it out」測試，學後端超好用。
 
 ### 2. 學生端（終端機 2）
 
@@ -184,7 +187,7 @@ npm install      # 只要做一次
 npm run dev
 ```
 
-打開 <http://localhost:5173>
+打開 <http://localhost:5760>
 
 ### 3. 店家端（終端機 3）
 
@@ -194,7 +197,7 @@ npm install      # 只要做一次
 npm run dev
 ```
 
-打開 <http://localhost:5174>，用 `store6` / `store123`（大隻佬食堂）登入。管理員帳號登入的話，右上角會有選店家的下拉選單。
+打開 <http://localhost:5761>，用 `store6` / `store123`（大隻佬食堂）登入。管理員帳號登入的話，右上角會有選店家的下拉選單。
 
 ### 4. 管理端（終端機 4）
 
@@ -204,7 +207,7 @@ npm install      # 只要第一次
 npm run dev
 ```
 
-打開 <http://localhost:5175>，用 `admin` / `admin123` 登入。
+打開 <http://localhost:5762>，用 `admin` / `admin123` 登入。
 
 ### 試試看完整流程
 
@@ -226,9 +229,9 @@ npm run build       # 打包成正式版（輸出到 dist/）
 
 ### 改後端網址（例如用手機測試）
 
-前端預設連「目前網頁的主機 + :8000」（電腦上就是 `localhost:8000`，手機用電腦 IP 開就會連電腦 IP:8000）。要改的話，在 `web-student/`、`web-store/` 或 `web-admin/` 裡把 `.env.example` 複製成 `.env`，修改 `VITE_API_BASE_URL`，再重新 `npm run dev`。
+前端預設連「目前網頁的主機 + 後端 port（`VITE_API_PORT`，預設 8760）」（電腦上就是 `localhost:8760`，手機用電腦 IP 開就會連電腦 IP:8760）。要改的話，在 `web-student/`、`web-store/` 或 `web-admin/` 裡把 `.env.example` 複製成 `.env`，修改 `VITE_API_BASE_URL`（完整網址）或 `VITE_API_PORT`（只改 port），再重新 `npm run dev`。
 
-用手機測試（同一個 Wi-Fi）：執行 `python demo.py --lan`，開它印出來的網址。後端的 CORS 已經允許區網 IP（192.168.x.x / 10.x.x.x / 172.16–31.x.x）的 5173 / 5174 / 5175。
+用手機測試（同一個 Wi-Fi）：執行 `python demo.py --lan`，開它印出來的網址。後端的 CORS 已經允許區網 IP（192.168.x.x / 10.x.x.x / 172.16–31.x.x）的 5760 / 5761 / 5762。
 
 > 從舊版（學生回報排隊）升級？資料庫格式變了，請執行一次 `python seed.py`（或直接 `python demo.py`）重建。
 

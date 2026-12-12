@@ -20,7 +20,7 @@ const urlStoreId = (): number | null => {
 }
 
 // 畫面用網址的 # 切換（#counter / #board / #calling / #reports / #costs），重新整理也會留在同一個畫面，
-// 叫號螢幕可以直接在另一個視窗開 http://localhost:5174/#calling 投影出來
+// 叫號螢幕可以直接在另一個視窗開 http://localhost:5761/#calling 投影出來
 type Tab = 'counter' | 'board' | 'calling' | 'reports' | 'costs'
 const readTab = (): Tab => {
   const hash = window.location.hash.replace('#', '')

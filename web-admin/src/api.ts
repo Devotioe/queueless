@@ -1,8 +1,9 @@
 // api.ts —— 管理端跟後端溝通的程式。所有 /admin/... API 都要管理員登入。
 
-// 後端網址：從環境變數 VITE_API_BASE_URL 讀；沒設定就用「目前網頁的主機名稱 + :8000」。
+// 後端網址：從環境變數 VITE_API_BASE_URL 讀；沒設定就用「目前網頁的主機名稱 + 後端 port（VITE_API_PORT，預設 8760）」。
 export const API_BASE_URL: string =
-  import.meta.env.VITE_API_BASE_URL ?? `http://${window.location.hostname || 'localhost'}:8000`
+  import.meta.env.VITE_API_BASE_URL ??
+  `http://${window.location.hostname || 'localhost'}:${import.meta.env.VITE_API_PORT || '8760'}`
 
 export type CrowdLevel = 'green' | 'yellow' | 'red'
 

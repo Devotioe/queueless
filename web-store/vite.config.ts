@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// 開發伺服器固定在 5174 port（後端的 CORS 設定也是允許這個 port）
+// 開發伺服器預設在 5761 port（後端的 CORS 設定也允許這個 port）。
+// demo.py 用了 --port-base 時，會用環境變數 QUEUELESS_WEB_PORT 指定別的 port。
+const envPort = Number(process.env.QUEUELESS_WEB_PORT)
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5174, strictPort: true },
+  server: { port: envPort > 0 ? envPort : 5761, strictPort: true },
 })

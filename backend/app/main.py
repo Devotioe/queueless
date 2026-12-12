@@ -6,7 +6,7 @@ main.py —— 整個後端的入口。
 意思是：「去 app/main.py 找一個叫 app 的變數，把它當成網站跑起來」，
 --reload 代表你改了程式碼，伺服器會自動重新啟動。
 
-啟動後打開 http://localhost:8000/docs 可以看到自動產生的 API 文件，還能直接在網頁上測試！
+啟動後打開 http://localhost:8760/docs 可以看到自動產生的 API 文件，還能直接在網頁上測試！
 """
 
 import os
@@ -35,21 +35,32 @@ app = FastAPI(
 
 # ---------------------------------------------------------------------------
 # CORS（跨來源資源共用）
-# 瀏覽器有個安全規則：網頁（例如 http://localhost:5173）預設不能呼叫
-# 「不同網址」的 API（http://localhost:8000）。我們要明確告訴瀏覽器：這兩個前端是被允許的。
-# 可以用環境變數 CORS_ORIGINS 覆蓋，多個網址用逗號分隔。
+# 瀏覽器有個安全規則：網頁（例如 http://localhost:5760）預設不能呼叫
+# 「不同網址」的 API（http://localhost:8760）。我們要明確告訴瀏覽器：這三個前端是被允許的。
+# 預設允許學生端 5760、店家端 5761、管理端 5762（localhost 與 127.0.0.1）。
+# demo.py 用 --port-base 換 port 時，會用環境變數 QUEUELESS_FRONTEND_PORTS 告訴後端新的前端 port，例如 "9001,9002,9003"。
+# 也可以用環境變數 CORS_ORIGINS 直接指定允許的網址，多個網址用逗號分隔。
 # ---------------------------------------------------------------------------
-default_origins = (
-    "http://localhost:5173,http://localhost:5174,http://localhost:5175,"
-    "http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175"
-)
+def _frontend_ports() -> list[int]:
+    ports = []
+    for part in os.getenv("QUEUELESS_FRONTEND_PORTS", "5760,5761,5762").split(","):
+        part = part.strip()
+        if part.isdigit():
+            ports.append(int(part))
+    return ports or [5760, 5761, 5762]
+
+
+frontend_ports = _frontend_ports()
+default_origins = ",".join(f"http://{host}:{port}" for port in frontend_ports for host in ("localhost", "127.0.0.1"))
 origins = [o.strip() for o in os.getenv("CORS_ORIGINS", default_origins).split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     # 用手機連同一個 Wi-Fi 的電腦 demo 時，前端網址會是區網 IP（192.168.x.x / 10.x.x.x / 172.16-31.x.x）
-    allow_origin_regex=r"http://(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+):517[345]",
+    allow_origin_regex=r"http://(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+):("
+    + "|".join(str(port) for port in frontend_ports)
+    + ")",
     allow_methods=["*"],  # 允許 GET、POST、PATCH...
     allow_headers=["*"],
 )

@@ -18,7 +18,7 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - 🧭 **Bottom tab bar** (student app): four tabs, fixed to the bottom with safe-area padding, SVG line icons and a highlighted active tab (light and dark): **List** (default, `#list`), **Map** (`#map`), **AI picks** (`#foryou`, a four-point sparkle icon), and **Me** (`#me`). The header is just the title: the old ☰ menu and ⚙️ settings now live on the **Me** tab (Account, Points, Orders with the order history, plus language and Light / Dark / System). The tab is in the URL hash, so reload, deep links and the browser Back button work (`#me/account`, `#me/points`, `#me/orders`, `#store/6?from=foryou`, `#order/12`), and Back from a shop or order returns to the tab you came from. The tab bar is hidden on the shop menu / checkout page
 - ✨ **For you** (the **AI picks** tab, `GET /recommendations`): a **rule-based weighted score, not an AI model and no LLM** — easy to explain in class. It uses your own order history (categories, items, price range), each shop's current wait (system estimate) and crowd level (closed shops are never recommended), distance (your location if the browser allows it, otherwise the NCCU main gate), and time of day (morning → brunch, afternoon → drinks, late → late-night food). Rows: **No wait right now**, **Like what you usually eat** (crowd spreading: if your usual shop is busy it suggests a similar shop that is much faster, e.g. “阿關麵店 is 28 min now; 大隻佬食堂 has 牛肉麵 too, only 8 min”), and **Try something new** (categories you have not tried). Each card has a one-line reason. With no order history it falls back to **popular + short wait** and says so. Formula below
 - 🔐 **Accounts** (`/auth`): students sign up / log in with mobile + password (ordering, points and order history need a login; browsing, the map and recommendations stay public). Each **shop account** sees only its own shop in the store app; the calling screen stays public. Passwords are PBKDF2 hashes, sessions are bearer tokens.
-- 🛠️ **Admin app** (`web-admin`, port 5175): **Overview** (today's orders, revenue, active orders, open shops, registered students, busiest shops), **Shops** (add / edit / open / hide from students) and **Accounts** (filter by role, create shop accounts, reset passwords, enable / disable, change role). Bilingual with Light / Dark / System.
+- 🛠️ **Admin app** (`web-admin`, port 5762): **Overview** (today's orders, revenue, active orders, open shops, registered students, busiest shops), **Shops** (add / edit / open / hide from students) and **Accounts** (filter by role, create shop accounts, reset passwords, enable / disable, change role). Bilingual with Light / Dark / System.
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the store app, or the **Me** tab in the student app. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with **name + Taiwan mobile number** (not a student ID)
 
 > ⚠️ This is an MVP with **classroom-grade accounts**: students log in with their **Taiwan mobile number** (09xxxxxxxx) + password, each shop has its own account, and admins use a separate admin app. It all runs over plain HTTP on a local network, so do not use real passwords. The store board shows the name and a masked number (e.g. 0912-***-678).
@@ -53,11 +53,11 @@ queueless/
 │   │       └── admin.py   /admin: overview, shop management, account management — admin only
 │   ├── seed.py            Sample data (19 real NCCU-area shops, with demo menus/orders, costs and item prep times)
 │   └── requirements.txt   Python dependencies
-├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5173
-├── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5174
+├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5760
+├── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5761
 │                     (#counter / #board / #calling / #reports / #costs; log in first,
-│                     except the public calling screen http://localhost:5174/?store=6#calling)
-└── web-admin/        Admin web app: React + TypeScript + Vite (desktop)  → port 5175
+│                     except the public calling screen http://localhost:5761/?store=6#calling)
+└── web-admin/        Admin web app: React + TypeScript + Vite (desktop)  → port 5762
                       (#overview / #stores / #accounts; admin login only)
 ```
 
@@ -65,11 +65,11 @@ queueless/
 
 ```
  Student's phone        Store's tablet/computer     Admin's computer
- web-student (5173)     web-store (5174)            web-admin (5175)
+ web-student (5760)     web-store (5761)            web-admin (5762)
         │        HTTP + JSON (fetch) + Authorization: Bearer <token>
         └────────────────────┬──────────────────────────┘
                        ▼
-              backend (FastAPI, 8000)
+              backend (FastAPI, 8760)
                        │ SQLModel
                        ▼
                SQLite: queueless.db
@@ -78,7 +78,7 @@ queueless/
 - Neither frontend **touches the database directly**; they only call the backend API with `fetch()` (a URL plus JSON).
 - The backend validates data, calculates wait times, saves to the database, and returns results as JSON.
 - The frontends re-ask the backend every few seconds (**polling**), so the screen updates on its own.
-- Because the frontends (5173/5174/5175) and the backend (8000) are on different origins, the backend configures **CORS** to allow them.
+- Because the frontends (5760/5761/5762) and the backend (8760) are on different origins, the backend configures **CORS** to allow them.
 
 ### Accounts and roles (`backend/app/auth.py`)
 
@@ -127,7 +127,7 @@ Everything is a number from 0 to 1, then added with weights (no model, no traini
   - **Walking time** (5 / 10 / 15+ min) → the distance score reaches 0 at 0.4 / 0.8 / 1.2 km instead of always 1.2 km, and shops beyond 0.6 / 1.2 km are hidden (no cut-off for 15+; if fewer than 3 open shops would remain, the cut-off is skipped).
   - **Dietary restrictions** (no spicy / vegetarian / no beef / no seafood) → a filter. The database has no spice or vegetarian field, so it is **keyword matching on item names plus shop name / category / tags**: a shop is hidden when its name/tags hit a keyword or at least half of its menu items do (vegetarian: fewer than half veg items and no explicit 素 / 蔬 item); a shop with only some matching items stays, with its score × 0.9. It is a best-effort aid, not a guarantee. The For-you tab says how many shops were hidden.
   - Cards carry small badges (your favourite / within budget / walkable / veg options). Students without preferences are completely unaffected.
-- To try it: place a few orders as 陳小美 / 0912-345-678 (e.g. 牛肉麵 at 阿關麵店), then open the **AI picks** tab. The seed does not give the demo student any history. Add `?hour=23` to the URL (e.g. `http://localhost:5173/?hour=23#foryou`) to see the late-night ranking.
+- To try it: place a few orders as 陳小美 / 0912-345-678 (e.g. 牛肉麵 at 阿關麵店), then open the **AI picks** tab. The seed does not give the demo student any history. Add `?hour=23` to the URL (e.g. `http://localhost:5760/?hour=23#foryou`) to see the late-night ranking.
 
 ## Quick start (one command)
 
@@ -137,18 +137,21 @@ The same command works on **macOS, Linux and Windows**. It needs Python 3.10+ an
 python demo.py              # reset sample data, start backend + all three apps (Ctrl+C stops all)
 python demo.py --keep-data  # keep the existing database
 python demo.py --lan        # also reachable from phones on the same Wi-Fi
+python demo.py --port-base 9000  # move all four ports if they clash with another project
 ```
 
 If your Mac has no `python` command, use `python3 demo.py` instead. The first run installs packages automatically (internet needed), and the student page opens in your default browser. See [DEMO.md](DEMO.md) for the classroom demo script.
+
+**Ports.** Defaults: backend **8760**, student **5760**, store **5761**, admin **5762** (chosen so they don't clash with the usual 8000 / 5173–5175). If one of them is taken, shift everything with `--port-base N`: backend = **N**, student = **N+1**, store = **N+2**, admin = **N+3** (for example `--port-base 9000` → 9000 / 9001 / 9002 / 9003). `demo.py` passes the ports to the frontends (`QUEUELESS_WEB_PORT`, `VITE_API_PORT`) and to the backend's CORS allow-list (`QUEUELESS_FRONTEND_PORTS`), so the apps still find each other. `--port-base` combines with `--lan` and `--keep-data`. If you start things by hand instead, run the backend with `uvicorn app.main:app --reload --port 8760` (plain uvicorn defaults to 8000) and give it `QUEUELESS_FRONTEND_PORTS` if the frontends use non-default ports; each frontend's dev port can be set with `QUEUELESS_WEB_PORT`, and its backend port with `VITE_API_PORT`.
 
 Demo logins (also printed by `demo.py`):
 
 | App | URL | Login |
 | --- | --- | --- |
-| Student | <http://localhost:5173> | `0912-345-678` / `demo1234` (陳小美, no orders) — or sign up |
-| Store | <http://localhost:5174> | `store6` / `store123` (大隻佬食堂); any shop is `store<shop id>` / `store123` |
-| Calling screen | <http://localhost:5174/?store=6#calling> | no login |
-| Admin | <http://localhost:5175> | `admin` / `admin123` |
+| Student | <http://localhost:5760> | `0912-345-678` / `demo1234` (陳小美, no orders) — or sign up |
+| Store | <http://localhost:5761> | `store6` / `store123` (大隻佬食堂); any shop is `store<shop id>` / `store123` |
+| Calling screen | <http://localhost:5761/?store=6#calling> | no login |
+| Admin | <http://localhost:5762> | `admin` / `admin123` |
 
 ## First run (step by step)
 
@@ -171,10 +174,10 @@ python3 -m venv .venv            # Create a virtual environment (once)
 source .venv/bin/activate        # Activate it (every new terminal; you'll see (.venv) in the prompt)
 pip install -r requirements.txt  # Install packages (once, or when requirements.txt changes)
 python seed.py                   # Load sample data (⚠️ wipes the database)
-uvicorn app.main:app --reload    # Start! Restarts automatically when code changes
+uvicorn app.main:app --reload --port 8760    # Start! Restarts automatically when code changes
 ```
 
-Open <http://localhost:8000/docs> for the **auto-generated API docs**; every endpoint has a "Try it out" button, which is great for learning backend work.
+Open <http://localhost:8760/docs> for the **auto-generated API docs**; every endpoint has a "Try it out" button, which is great for learning backend work.
 
 ### 2. Student app (terminal 2)
 
@@ -184,7 +187,7 @@ npm install      # once
 npm run dev
 ```
 
-Open <http://localhost:5173>
+Open <http://localhost:5760>
 
 ### 3. Store app (terminal 3)
 
@@ -194,7 +197,7 @@ npm install      # once
 npm run dev
 ```
 
-Open <http://localhost:5174> and log in as `store6` / `store123` (大隻佬食堂). An admin login gets a shop picker in the top-right corner instead.
+Open <http://localhost:5761> and log in as `store6` / `store123` (大隻佬食堂). An admin login gets a shop picker in the top-right corner instead.
 
 ### 4. Admin app (terminal 4)
 
@@ -204,7 +207,7 @@ npm install      # once
 npm run dev
 ```
 
-Open <http://localhost:5175> and log in as `admin` / `admin123`.
+Open <http://localhost:5762> and log in as `admin` / `admin123`.
 
 ### Try the full flow
 
@@ -226,9 +229,9 @@ npm run build       # Production build (output in dist/)
 
 ### Changing the backend URL (e.g. testing on a phone)
 
-By default the frontends call port 8000 on the same host the page was opened from (`localhost` on your computer, or the computer's LAN IP on a phone). To override it, copy `.env.example` to `.env` in `web-student/`, `web-store/` or `web-admin/`, edit `VITE_API_BASE_URL`, and rerun `npm run dev`.
+By default the frontends call the backend port (`VITE_API_PORT`, default 8760) on the same host the page was opened from (`localhost` on your computer, or the computer's LAN IP on a phone). To override it, copy `.env.example` to `.env` in `web-student/`, `web-store/` or `web-admin/`, edit `VITE_API_BASE_URL` (full URL) or `VITE_API_PORT` (port only), and rerun `npm run dev`.
 
-Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it prints. The backend already allows private LAN origins (192.168.x.x / 10.x.x.x / 172.16–31.x.x) on ports 5173/5174/5175 for CORS.
+Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it prints. The backend already allows private LAN origins (192.168.x.x / 10.x.x.x / 172.16–31.x.x) on ports 5760/5761/5762 for CORS.
 
 > Upgrading from the old version (student queue reports)? The database format changed: run `python seed.py` (or `python demo.py`) once to rebuild it.
 

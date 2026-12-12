@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """demo.py —— 一鍵啟動 Queueless demo（macOS / Linux / Windows 用同一個指令）
-後端 (8000) + 學生端 (5173) + 店家端 (5174) + 管理端 (5175)
+後端 (8760) + 學生端 (5760) + 店家端 (5761) + 管理端 (5762)
 
 用法（在專案根目錄）：
   python demo.py              # 重設成範例資料並啟動（每次 demo 前建議這樣開）
   python demo.py --keep-data  # 不重設資料庫，沿用上次的資料（也可用 -KeepData）
   python demo.py --lan        # 允許同一個 Wi-Fi 的手機連進來（會印出手機要開的網址；也可用 -Lan）
+  python demo.py --port-base 9000
+                              # port 被其他程式佔用時，整組換掉：後端 9000、學生端 9001、店家端 9002、管理端 9003
+                              # （預設等於 --port-base 8760，但前端是 5760～5762；也可用 --port-base=9000 或 -PortBase 9000）
 （Mac 如果沒有 python 這個指令，改打 python3 demo.py；Windows 也可以用 py -3 demo.py）
 按 Ctrl+C 會把四個服務一起關掉。第一次執行會自動安裝套件（需要網路）。
 需要 Python 3.10 以上與 Node.js（只用標準函式庫，不需額外安裝）。
@@ -40,7 +43,16 @@ IS_WINDOWS = os.name == "nt"
 ROOT = Path(__file__).resolve().parent
 BACKEND = ROOT / "backend"
 LOG_DIR = ROOT / ".demo-logs"
-BACKEND_PORT, STUDENT_PORT, STORE_PORT, ADMIN_PORT = 8000, 5173, 5174, 5175
+DEFAULT_PORT_BASE = 8760
+# 預設：後端 8760，學生端 5760、店家端 5761、管理端 5762
+BACKEND_PORT, STUDENT_PORT, STORE_PORT, ADMIN_PORT = 8760, 5760, 5761, 5762
+
+
+def ports_for(port_base):
+    """--port-base N：後端 N、學生端 N+1、店家端 N+2、管理端 N+3（預設的 8760 例外，前端用 5760～5762）。"""
+    if port_base is None or port_base == DEFAULT_PORT_BASE:
+        return BACKEND_PORT, STUDENT_PORT, STORE_PORT, ADMIN_PORT
+    return port_base, port_base + 1, port_base + 2, port_base + 3
 DB_OLD_MSG = "資料庫是舊版格式，請在 backend/ 執行 `python seed.py` 重建（或直接重跑 `python demo.py`，不要加 --keep-data）"
 
 children = []  # [(name, Popen)]
@@ -59,8 +71,27 @@ def fail(msg, code=1):
 # ---------- 參數 ----------
 def parse_args(argv):
     keep_data = lan = False
-    for arg in argv:
+    port_base = None
+    argv = list(argv)
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
         low = arg.lower()
+        if low.startswith(("--port-base=", "-portbase=")):
+            value = arg.split("=", 1)[1]
+        elif low in ("--port-base", "-portbase"):
+            i += 1
+            if i >= len(argv):
+                fail("--port-base 後面要接一個數字，例如 --port-base 9000")
+            value = argv[i]
+        else:
+            value = None
+        if value is not None:
+            if not value.isdigit() or not (1024 <= int(value) <= 65532):
+                fail(f"--port-base 要是 1024～65532 之間的整數（收到：{value}）")
+            port_base = int(value)
+            i += 1
+            continue
         if low in ("--keep-data", "-keepdata"):
             keep_data = True
         elif low in ("--lan", "-lan"):
@@ -69,8 +100,9 @@ def parse_args(argv):
             say((__doc__ or "").strip())
             sys.exit(0)
         else:
-            fail(f"不認識的參數：{arg}（可用 --keep-data、--lan）")
-    return keep_data, lan
+            fail(f"不認識的參數：{arg}（可用 --keep-data、--lan、--port-base N）")
+        i += 1
+    return keep_data, lan, port_base
 
 
 # ---------- 小工具 ----------
@@ -245,15 +277,17 @@ def install_handlers():
             pass
 
 
-def spawn(name, cmd, cwd, log_name):
+def spawn(name, cmd, cwd, log_name, extra_env=None):
     kwargs = {}
+    env = child_env()
+    env.update(extra_env or {})
     if IS_WINDOWS:
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
     log = open(LOG_DIR / log_name, "wb")
     proc = subprocess.Popen(cmd, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                            env=child_env(), **kwargs)
+                            env=env, **kwargs)
     log.close()
     children.append((name, proc))
     return proc
@@ -298,7 +332,8 @@ def check_old_schema(py):
 
 
 def main():
-    keep_data, lan = parse_args(sys.argv[1:])
+    keep_data, lan, port_base = parse_args(sys.argv[1:])
+    backend_port, student_port, store_port, admin_port = ports_for(port_base)
 
     node = shutil.which("node")
     if not node:
@@ -307,7 +342,7 @@ def main():
     if not npm:
         fail("❌ 找不到 npm，請先安裝（隨 Node.js 一起安裝）")
 
-    for port in (BACKEND_PORT, STUDENT_PORT, STORE_PORT, ADMIN_PORT):
+    for port in (backend_port, student_port, store_port, admin_port):
         if port_busy(port):
             fail(f"❌ port {port} 已經有程式在用了（可能是上次的 demo 還沒關）。請先關掉它再重跑。")
 
@@ -360,27 +395,31 @@ def main():
     # ---------- 3. 啟動四個服務 ----------
     uvicorn_host = "0.0.0.0" if lan else "localhost"
     host_args = ["--host"] if lan else []
-    spawn("後端", [str(vpy), "-m", "uvicorn", "app.main:app", "--host", uvicorn_host, "--port", str(BACKEND_PORT)],
-          BACKEND, "backend.log")
-    spawn("學生端", [npm, "run", "dev", "--"] + host_args, ROOT / "web-student", "web-student.log")
-    spawn("店家端", [npm, "run", "dev", "--"] + host_args, ROOT / "web-store", "web-store.log")
-    spawn("管理端", [npm, "run", "dev", "--"] + host_args, ROOT / "web-admin", "web-admin.log")
+    frontend_ports = f"{student_port},{store_port},{admin_port}"
+    spawn("後端", [str(vpy), "-m", "uvicorn", "app.main:app", "--host", uvicorn_host, "--port", str(backend_port)],
+          BACKEND, "backend.log", {"QUEUELESS_FRONTEND_PORTS": frontend_ports})
+    # 前端：QUEUELESS_WEB_PORT 決定 vite 的 port，VITE_API_PORT 讓網頁知道後端在哪個 port
+    for name, app, port, log in (("學生端", "web-student", student_port, "web-student.log"),
+                                 ("店家端", "web-store", store_port, "web-store.log"),
+                                 ("管理端", "web-admin", admin_port, "web-admin.log")):
+        spawn(name, [npm, "run", "dev", "--"] + host_args, ROOT / app, log,
+              {"QUEUELESS_WEB_PORT": str(port), "VITE_API_PORT": str(backend_port)})
 
-    wait_for("後端", f"http://127.0.0.1:{BACKEND_PORT}/docs")
-    wait_for("學生端", f"http://localhost:{STUDENT_PORT}")
-    wait_for("店家端", f"http://localhost:{STORE_PORT}")
-    wait_for("管理端", f"http://localhost:{ADMIN_PORT}")
+    wait_for("後端", f"http://127.0.0.1:{backend_port}/docs")
+    wait_for("學生端", f"http://localhost:{student_port}")
+    wait_for("店家端", f"http://localhost:{store_port}")
+    wait_for("管理端", f"http://localhost:{admin_port}")
 
     ip = lan_ip() if lan else ""
     say()
     say("✅ Queueless demo 已啟動")
-    say(f"   🎓 學生端  http://localhost:{STUDENT_PORT}   （建議用瀏覽器開發者工具切成手機寬度，或直接用手機）")
-    say(f"   🏪 店家端  http://localhost:{STORE_PORT}/#board   （櫃台點餐 / 訂單看板 / 報表，要登入）")
-    say(f"   📣 叫號螢幕 http://localhost:{STORE_PORT}/?store=6#calling （大隻佬食堂，不用登入，可直接投影）")
-    say(f"   🛠️  管理端  http://localhost:{ADMIN_PORT}   （總覽 / 店家管理 / 帳號管理）")
-    say(f"   ⚙️  API 文件 http://localhost:{BACKEND_PORT}/docs")
+    say(f"   🎓 學生端  http://localhost:{student_port}   （建議用瀏覽器開發者工具切成手機寬度，或直接用手機）")
+    say(f"   🏪 店家端  http://localhost:{store_port}/#board   （櫃台點餐 / 訂單看板 / 報表，要登入）")
+    say(f"   📣 叫號螢幕 http://localhost:{store_port}/?store=6#calling （大隻佬食堂，不用登入，可直接投影）")
+    say(f"   🛠️  管理端  http://localhost:{admin_port}   （總覽 / 店家管理 / 帳號管理）")
+    say(f"   ⚙️  API 文件 http://localhost:{backend_port}/docs")
     if ip:
-        say(f"   📱 手機（同一個 Wi-Fi）學生端 http://{ip}:{STUDENT_PORT}　店家端 http://{ip}:{STORE_PORT}　管理端 http://{ip}:{ADMIN_PORT}")
+        say(f"   📱 手機（同一個 Wi-Fi）學生端 http://{ip}:{student_port}　店家端 http://{ip}:{store_port}　管理端 http://{ip}:{admin_port}")
     say("   🔑 demo 帳號（課堂等級登入，走一般 HTTP，別用真實密碼）：")
     say("      學生  0912-345-678 / demo1234（陳小美，沒有任何訂單）")
     say("      店家  store6 / store123（大隻佬食堂；其他店是 store<店家編號> / store123）")
@@ -389,7 +428,7 @@ def main():
     say("   按 Ctrl+C 關閉全部服務。簡報流程請看 DEMO.md")
     say()
     try:
-        webbrowser.open(f"http://localhost:{STUDENT_PORT}")
+        webbrowser.open(f"http://localhost:{student_port}")
     except Exception:
         pass
 

@@ -1,9 +1,10 @@
 // api.ts —— 所有跟後端溝通的程式都放這裡，畫面元件只要呼叫這些函式就好。
 
-// 後端網址：從環境變數 VITE_API_BASE_URL 讀；沒設定就用「目前網頁的主機名稱 + :8000」。
-// 這樣在電腦上開 localhost 會連 localhost:8000，用手機開 http://電腦IP:5173 就會自動連 http://電腦IP:8000。
+// 後端網址：從環境變數 VITE_API_BASE_URL 讀；沒設定就用「目前網頁的主機名稱 + 後端 port（VITE_API_PORT，預設 8760）」。
+// 這樣在電腦上開 localhost 會連 localhost:8760，用手機開 http://電腦IP:5760 就會自動連 http://電腦IP:8760。
 export const API_BASE_URL: string =
-  import.meta.env.VITE_API_BASE_URL ?? `http://${window.location.hostname || 'localhost'}:8000`
+  import.meta.env.VITE_API_BASE_URL ??
+  `http://${window.location.hostname || 'localhost'}:${import.meta.env.VITE_API_PORT || '8760'}`
 
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'picked_up'
 export type OrderSource = 'online' | 'counter'

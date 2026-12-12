@@ -31,7 +31,7 @@ seed.py —— 放一些範例資料（店家、菜單、訂單、取餐後回�
 今天也有稍早時段的訂單，所以「今天 / 本月 / 本年」報表一開始就有資料（只有重新 seed 才會產生）。
 
 課堂 demo 預設店家是 id=6「大隻佬食堂」：
-  http://localhost:5174/?store=6#board  與  #calling
+  http://localhost:5761/?store=6#board  與  #calling
 """
 
 import random
