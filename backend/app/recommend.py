@@ -1,5 +1,6 @@
 """
-recommend.py —— 「為你推薦」：規則式加權打分（不是 AI 模型，也沒有呼叫任何 LLM）。
+recommend.py —— 「為你推薦」：規則式加權打分（這支程式本身不是 AI 模型，也沒有呼叫任何 LLM）。
+「AI 推薦」（ai_recommend.py）會拿這裡算出的結果當候選名單，再請 OpenAI 重排並寫理由；沒有 key 時就直接用這裡的結果。
 
 這支程式只做一件事：給定「學生是誰（手機）」、「現在幾點」、「人在哪」，
 把每家開著的店打分數，分成幾排推薦。每個分數都介於 0～1，最後用權重加起來，所以可以在課堂上逐項解釋。
@@ -286,7 +287,9 @@ def recommend(
     lng: float | None = None,
     hour: int | None = None,
     prefs: Prefs | None = None,
+    row_limit: int = ROW_LIMIT,
 ) -> Recommendations:
+    limit = row_limit  # 每一排最多幾家（AI 推薦要更大的候選池時會調大）
     now_hour = hour if hour is not None else datetime.now(BUSINESS_TZ).hour
     meal = meal_of_hour(now_hour)
     origin = (lat, lng) if lat is not None and lng is not None else None
@@ -402,7 +405,7 @@ def recommend(
         ))
         no_wait.append(make(s, score, "no_wait", wait=s.estimated_wait_minutes, meal=meal if time_score(s, meal) == 1.0 else ""))
     no_wait.sort(key=lambda r: -r.score)
-    rows.append(RecRow(key="no_wait", items=no_wait[:ROW_LIMIT]))
+    rows.append(RecRow(key="no_wait", items=no_wait[:limit]))
 
     # ---- 符合你的喜好（有選喜歡的類別才有）：類別是門檻，再看等待、距離、時段、人氣，預算照樣微調 ----
     if prefs and prefs.categories:
@@ -416,7 +419,7 @@ def recommend(
             ))
             matched.append(make(s, score, "pref_match", category=s.category, wait=s.estimated_wait_minutes))
         matched.sort(key=lambda r: -r.score)
-        rows.append(RecRow(key="pref_match", items=matched[:ROW_LIMIT]))
+        rows.append(RecRow(key="pref_match", items=matched[:limit]))
 
     if profile.cold:
         # ---- 冷啟動：大家常點 ----
@@ -428,7 +431,7 @@ def recommend(
             score = adjust(s, 0.50 * pop.get(s.id, 0.0) + 0.30 * wait_score(s.estimated_wait_minutes) + 0.20 * dscore(s))
             popular.append(make(s, score, "popular", wait=s.estimated_wait_minutes))
         popular.sort(key=lambda r: -r.score)
-        rows.append(RecRow(key="popular", items=popular[:ROW_LIMIT]))
+        rows.append(RecRow(key="popular", items=popular[:limit]))
     else:
         # ---- 第 2 排：跟你常吃的很像（分流）----
         liked = [stores[sid] for sid, _ in profile.store_counts.most_common(3) if sid in stores]
@@ -459,7 +462,7 @@ def recommend(
                     item = make(s, score, "similar", liked=L.name, shared=shared, wait=s.estimated_wait_minutes)
                 if s.id not in best or item.score > best[s.id].score:
                     best[s.id] = item
-        similar = sorted(best.values(), key=lambda r: -r.score)[:ROW_LIMIT]
+        similar = sorted(best.values(), key=lambda r: -r.score)[:limit]
         rows.append(RecRow(key="similar", items=similar))
 
         # ---- 第 3 排：換換口味 ----
@@ -483,7 +486,7 @@ def recommend(
             item = make(s, score, "try_new", category=s.category, wait=s.estimated_wait_minutes)
             if s.category not in best_by_cat or item.score > best_by_cat[s.category].score:
                 best_by_cat[s.category] = item
-        new_taste = sorted(best_by_cat.values(), key=lambda r: -r.score)[:ROW_LIMIT]
+        new_taste = sorted(best_by_cat.values(), key=lambda r: -r.score)[:limit]
         rows.append(RecRow(key="try_new", items=new_taste))
 
     return Recommendations(

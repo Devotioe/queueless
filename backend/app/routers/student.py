@@ -15,10 +15,11 @@ APIRouter 就像一個「小型的 FastAPI」，我們把相關的 API 放在一
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlmodel import Session, select
 
 from app import config
+from app.ai_recommend import AiRecommendations, AiRequest, ai_recommend
 from app.auth import current_account, current_student, optional_account
 from app.database import get_session
 from app.phone import mask_phone, normalize_name, normalize_phone
@@ -126,6 +127,12 @@ def get_recommendations(
 ):
     """為你推薦：規則式加權打分（等待、距離、時段、口味）。公式寫在 app/recommend.py 最上面。
     有登入學生帳號就用他的點餐紀錄；沒登入走冷啟動。別人的口味不公開，所以 phone 參數只有管理員能用。"""
+    normalized, prefs = _rec_context(session, account, phone)
+    return recommend(session, normalized, lat, lng, hour, prefs)
+
+
+def _rec_context(session: Session, account: Account | None, phone: str | None):
+    """推薦要用的身分：(點餐紀錄的手機, 口味偏好)。學生一律用登入帳號；管理員可以指定手機；沒登入走冷啟動。"""
     normalized = None
     if account is not None and account.role == Role.student:
         normalized = account.login
@@ -136,7 +143,26 @@ def get_recommendations(
             normalized = None  # 手機格式不對就走冷啟動，不要回 422
     # 學生登入了就帶入他的口味偏好（小問卷）；沒登入 / 沒填就和以前一樣
     prefs = load_prefs(session, account.id) if account is not None and account.role == Role.student else None
-    return recommend(session, normalized, lat, lng, hour, prefs)
+    return normalized, prefs
+
+
+@router.post("/recommendations/ai", response_model=AiRecommendations)
+def post_ai_recommendations(
+    body: AiRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    account: Account | None = Depends(optional_account),
+):
+    """AI 推薦：規則式打分先選候選店家，再請 OpenAI 重排並寫理由（可帶一句自由文字需求，例如「想吃熱的、100 塊以內、不要排隊」）。
+    沒設定 OPENAI_API_KEY、逾時、出錯、被限流時，會安靜地回傳規則式結果（ai_used = false + fallback_reason），不會報錯。
+    流程與設定見 app/ai_recommend.py。"""
+    normalized, prefs = _rec_context(session, account, None)
+    if body.lat is not None and not -90 <= body.lat <= 90 or body.lng is not None and not -180 <= body.lng <= 180:
+        body.lat = body.lng = None
+    if body.hour is not None and not 0 <= body.hour <= 23:
+        body.hour = None
+    client = request.client.host if request.client else "unknown"
+    return ai_recommend(session, account, f"ip:{client}", body, prefs, normalized)
 
 
 @router.get("/categories", response_model=list[str])

@@ -140,6 +140,30 @@ def child_env():
     return env
 
 
+def ai_status():
+    """AI 推薦有沒有設定 key（只判斷有沒有，絕對不會把 key 印出來）。key 可以在環境變數，或專案根目錄 / backend 的 .env。"""
+    keys = {"OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY", ""), "OPENAI_MODEL": os.environ.get("OPENAI_MODEL", ""),
+            "QUEUELESS_AI": os.environ.get("QUEUELESS_AI", "")}
+    for path in (ROOT / ".env", BACKEND / ".env"):
+        try:
+            lines = path.read_text(encoding="utf-8-sig").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            line = line.strip()
+            if line.startswith("export "):
+                line = line[7:].lstrip()
+            name, _, value = line.partition("=")
+            name, value = name.strip(), value.strip().strip("\"'")
+            if name in keys and not keys[name] and value and not line.startswith("#"):
+                keys[name] = value
+    if keys["QUEUELESS_AI"].lower() in ("0", "off", "false", "no"):
+        return "已關閉（QUEUELESS_AI=off）→ 只用規則推薦"
+    if not keys["OPENAI_API_KEY"]:
+        return "沒有設定 OPENAI_API_KEY → 自動用規則推薦（怎麼設定請看 README 的「AI 推薦」）"
+    return "已啟用（模型 {}）".format(keys["OPENAI_MODEL"] or "gpt-6-luna")
+
+
 def run_logged(cmd, cwd, log_path, append=False):
     with open(log_path, "ab" if append else "wb") as log:
         return subprocess.run(cmd, cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT, env=child_env()).returncode
@@ -418,6 +442,7 @@ def main():
     say(f"   📣 叫號螢幕 http://localhost:{store_port}/?store=6#calling （大隻佬食堂，不用登入，可直接投影）")
     say(f"   🛠️  管理端  http://localhost:{admin_port}   （總覽 / 店家管理 / 帳號管理）")
     say(f"   ⚙️  API 文件 http://localhost:{backend_port}/docs")
+    say(f"   ✨ AI 推薦  {ai_status()}")
     if ip:
         say(f"   📱 手機（同一個 Wi-Fi）學生端 http://{ip}:{student_port}　店家端 http://{ip}:{store_port}　管理端 http://{ip}:{admin_port}")
     say("   🔑 demo 帳號（課堂等級登入，走一般 HTTP，別用真實密碼）：")
