@@ -107,6 +107,7 @@ html, body {
   background: var(--bg);
   color: var(--fg);
 }
+html, body, #root { min-height: 100vh; min-height: 100dvh; } /* 內容比畫面短時，整個畫面也要是主題背景 */
 body {
   font-family: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
 }

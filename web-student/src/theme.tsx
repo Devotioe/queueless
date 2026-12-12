@@ -18,10 +18,24 @@ export function resolveTheme(pref: ThemePref): ResolvedTheme {
   return pref === 'system' ? (systemDark() ? 'dark' : 'light') : pref
 }
 
+// 頁面背景色（跟 index.css 的 --bg 一致）；index.html 的防閃爍 script 也用同一組顏色
+const PAGE_BG: Record<ResolvedTheme, string> = { light: '#f5f6f8', dark: '#121416' }
+
 export function applyTheme(pref: ThemePref) {
   const resolved = resolveTheme(pref)
-  document.documentElement.dataset.theme = resolved
-  document.documentElement.style.colorScheme = resolved
+  const root = document.documentElement
+  root.dataset.theme = resolved
+  root.style.colorScheme = resolved
+  // index.html 載入時會把背景寫成 inline style（避免閃白）；inline style 優先於 CSS，
+  // 所以切換主題時要一起更新，不然 <html> 會一直停在載入時的顏色（短頁面底部會露出舊顏色）
+  root.style.background = PAGE_BG[resolved]
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.name = 'theme-color'
+    document.head.appendChild(meta)
+  }
+  meta.content = PAGE_BG[resolved]
 }
 
 function initialPref(): ThemePref {
