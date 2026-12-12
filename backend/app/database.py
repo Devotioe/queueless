@@ -82,6 +82,11 @@ def create_db_and_tables() -> None:
 
     apply_seed_updates(engine)
 
+    # 首頁「本週人氣榜」：本週還沒有榜單示範訂單就補上（--keep-data 的舊資料庫、跨週後第一次啟動都會補）
+    from seed_leaderboard import ensure_week_orders
+
+    ensure_week_orders(engine)
+
 
 def get_session() -> Generator[Session, None, None]:
     """

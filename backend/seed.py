@@ -647,6 +647,9 @@ def seed() -> None:
                 f"（訂單 {len(leftover_orders)}、點數 {len(leftover_points)}）"
             )
         account_count = create_demo_accounts(session)
+    from seed_leaderboard import ensure_week_orders
+
+    ensure_week_orders(engine)
     print(f"已建立 {len(SAMPLE_STORES)} 家範例店家、{order_count} 張範例訂單 ✅")
     print(f"已建立 {account_count} 個 demo 帳號：管理員 {ADMIN_LOGIN} / {ADMIN_PASSWORD}、"
           f"店家 store<店家 id> / {STORE_PASSWORD}（大隻佬食堂 = store6）、學生 {DEMO_STUDENT_PHONE} / {DEMO_STUDENT_PASSWORD}")
