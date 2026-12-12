@@ -43,14 +43,13 @@ export interface Overview {
   business_date: string
   today_orders: number
   today_online_orders: number
-  today_revenue: number
   active_orders: number
   stores_total: number
   stores_open: number
   stores_hidden: number
   students_registered: number
   store_accounts: number
-  top_stores: { store_id: number; name: string; orders: number; revenue: number }[]
+  top_stores: { store_id: number; name: string; orders: number }[]
 }
 
 // 共用的請求函式：送出請求（有登入就帶 token）、檢查錯誤、把回應轉成 JSON

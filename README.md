@@ -20,7 +20,7 @@ Everyone queuing at the same stall at 12:00? Queueless lets NCCU students **chec
 - ✨ **For you** (the **AI picks** tab, `GET /recommendations`): the rows below the AI box are a **rule-based weighted score, not an AI model and no LLM** — easy to explain in class. It uses your own order history (categories, items, price range), each shop's current wait (system estimate) and crowd level (closed shops are never recommended), distance (your location if the browser allows it, otherwise the NCCU main gate), and time of day (morning → brunch, afternoon → drinks, late → late-night food). Rows: **No wait right now**, **Like what you usually eat** (crowd spreading: if your usual shop is busy it suggests a similar shop that is much faster, e.g. “阿關麵店 is 28 min now; 大隻佬食堂 has 牛肉麵 too, only 8 min”), and **Try something new** (categories you have not tried). Each card has a one-line reason. With no order history it falls back to **popular + short wait** and says so. Formula below
 - 🤖 **AI picks with OpenAI (optional)** (`POST /recommendations/ai`): at the top of the AI picks tab, the rule-based scorer picks candidate shops and OpenAI re-ranks them and writes a short friendly reason for each (short waits first, to spread the crowd). Students can also type a request such as 「想吃熱的、100 塊以內、不要排隊」. Only shops from the candidate list are accepted, results are cached, and with no key / an error / a timeout it silently falls back to the rule-based picks (labelled “Rule-based”). See “AI picks with OpenAI” below for setup and cost
 - 🔐 **Accounts** (`/auth`): students sign up / log in with mobile + password (ordering, points and order history need a login; browsing, the map and recommendations stay public). Each **shop account** sees only its own shop in the store app; the calling screen stays public. Passwords are PBKDF2 hashes, sessions are bearer tokens.
-- 🛠️ **Admin app** (`web-admin`, port 5762): **Overview** (today's orders, revenue, active orders, open shops, registered students, busiest shops), **Shops** (add / edit / open / hide from students) and **Accounts** (filter by role, create shop accounts, reset passwords, enable / disable, change role). Bilingual with Light / Dark / System.
+- 🛠️ **Admin app** (`web-admin`, port 5762): **Overview** (today's orders, active orders, open shops, registered students, busiest shops), **Shops** (add / edit / open / hide from students) and **Accounts** (filter by role, create shop accounts, reset passwords, enable / disable, change role). Bilingual with Light / Dark / System.
 - 🌐 Both apps (and the calling screen) are **bilingual (繁體中文 / English)**: tap the ⚙️ gear in the store app, or the **Me** tab in the student app. The choice is saved in the browser; the first visit follows the browser language (zh-TW otherwise). Shop and menu names stay in Chinese. Students identify themselves with **name + Taiwan mobile number** (not a student ID)
 
 > ⚠️ This is an MVP with **classroom-grade accounts**: students log in with their **Taiwan mobile number** (09xxxxxxxx) + password, each shop has its own account, and admins use a separate admin app. It all runs over plain HTTP on a local network, so do not use real passwords. The store board shows the name and a masked number (e.g. 0912-***-678).
@@ -88,7 +88,7 @@ queueless/
 | --- | --- | --- |
 | `student` | mobile number + password (self sign-up in the student app), or an NCCU Google account (optional, see below) | Order, see own orders / points / history, confirm pickup, give feedback, personalised recommendations |
 | `store` | username (e.g. `store6`) + password, bound to one shop | Everything under `/store/{its own id}/...`: counter, board, open/pause, item costs & prep times, reports |
-| `admin` | username + password | `/admin/...` (overview, shops, accounts) and the store app for **any** shop |
+| `admin` | username + password | `/admin/...` (overview, shops, accounts) and the store app for **any** shop (operations only: reports and item costs are hidden, and the report / cost APIs return 403, because a shop's revenue is private to that shop) |
 
 - Passwords are stored only as **PBKDF2-SHA256 hashes with a per-account salt** (Python's built-in `hashlib`, no extra package). No plaintext.
 - Logging in returns a random token; the frontends keep it in `localStorage` and send `Authorization: Bearer <token>`. The database stores only the token's SHA-256. Tokens expire after 7 days; logout, password changes, password resets and disabling an account revoke them.
@@ -286,7 +286,7 @@ Open <http://localhost:5762> and log in as `admin` / `admin123`.
 5. On the student's order page, choose 晚 (or 早 / 準時), pick minutes from the dropdown if needed, then 送出 → +3 points; or tap 不回報 to skip. The store sees updated accuracy stats (skipped answers are ignored). After feedback or Skip, the order leaves the home screen and appears under **Me → Orders** in **Order history**
 6. Switch between 繁體中文 and English with ⚙️ in the store app, or on the student app's **Me** tab (which also has Light / Dark / System appearance)
 7. Store app → 「📊 營業報表」: today's / this month's / this year's orders, revenue, cost and profit, a bar chart, a **pie chart of item share**, and CSV export. 「⚙️ 品項設定」 is next to it: unit cost, plus a **default prep time** per item and its **30-day average actual prep time** (accepted/started → done) with a 「套用平均」 button. All of this stays on the shop's own machine
-8. Admin app → 「總覽」 shows today's orders, revenue, active orders, open shops, registered students and the busiest shops; 「店家管理」 adds / edits / opens / hides shops (hide 胖子炸雞 and it disappears from the student app); 「帳號管理」 filters accounts by role, creates shop accounts bound to a shop, resets passwords, disables accounts and changes roles
+8. Admin app → 「總覽」 shows today's orders, active orders, open shops, registered students and the busiest shops; 「店家管理」 adds / edits / opens / hides shops (hide 胖子炸雞 and it disappears from the student app); 「帳號管理」 filters accounts by role, creates shop accounts bound to a shop, resets passwords, disables accounts and changes roles
 
 ### Other useful commands
 
@@ -337,14 +337,14 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | GET | `/customers/{phone}/orders` | 🎓 Own recent orders |
 | GET | `/store/{id}` | 🏪 (every `/store/...` route) Store admin view (+ estimate accuracy stats) |
 | PATCH | `/store/{id}/open` | Pause / resume ordering |
-| GET | `/store/{id}/menu` | Shop-side menu including `unit_cost`, `default_prep_minutes`, and `avg_prep_minutes_30d` + `prep_sample_count` (the student `/stores/{id}/menu` never includes these) |
-| PATCH | `/store/{id}/menu/{item_id}/cost` | Set or clear an item's unit cost: `{"unit_cost": 58}` / `{"unit_cost": null}` |
+| GET | `/store/{id}/menu` | Shop-side menu including `unit_cost`, `default_prep_minutes`, and `avg_prep_minutes_30d` + `prep_sample_count` (the student `/stores/{id}/menu` never includes these; for admins `unit_cost` is always `null`) |
+| PATCH | `/store/{id}/menu/{item_id}/cost` | 🏪 Set or clear an item's unit cost: `{"unit_cost": 58}` / `{"unit_cost": null}` (that shop's own account only; admins get 403) |
 | PATCH | `/store/{id}/menu/{item_id}/prep` | Set or clear an item's default prep time in minutes (1–120): `{"default_prep_minutes": 4}` / `{"default_prep_minutes": null}` |
-| GET | `/store/{id}/report?period=day\|month\|year&date=` | Revenue / cost / profit report (`date` = `YYYY-MM-DD` / `YYYY-MM` / `YYYY`, default = current) |
+| GET | `/store/{id}/report?period=day\|month\|year&date=` | 🏪 Revenue / cost / profit report (`date` = `YYYY-MM-DD` / `YYYY-MM` / `YYYY`, default = current). Only that shop's own account; admins get 403 |
 | GET | `/store/{id}/orders` | Store order board (online + counter) |
 | POST | `/store/{id}/orders` | Counter order (name and mobile both optional; points accrue if a mobile number is given) |
 | PATCH | `/store/{id}/orders/{order_id}/status` | Update order status (pending → preparing → ready → picked_up). Pickup can also be confirmed by the student. Points go to the phone owner either way. |
-| GET | `/admin/overview` | 👑 Today's orders / revenue, active orders, open & hidden shops, registered students, top 5 shops today |
+| GET | `/admin/overview` | 👑 Today's orders, active orders, open & hidden shops, registered students, top 5 shops today |
 | GET / POST | `/admin/stores` | 👑 All shops (including hidden) / add a shop (`name`, `category` required; menu starts empty) |
 | PATCH | `/admin/stores/{id}` | 👑 Edit name / category / tags / building / latitude / longitude / description, `is_open`, `is_hidden` |
 | GET | `/admin/accounts?role=&q=` | 👑 List / search accounts |

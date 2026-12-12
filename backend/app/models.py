@@ -594,14 +594,12 @@ class TopStore(SQLModel):
     store_id: int
     name: str
     orders: int
-    revenue: int
 
 
 class AdminOverview(SQLModel):
     business_date: str
     today_orders: int
     today_online_orders: int
-    today_revenue: int  # 今天已取餐訂單的營收
     active_orders: int  # 還沒取餐（已下單 / 製作中 / 可取餐）
     stores_total: int
     stores_open: int

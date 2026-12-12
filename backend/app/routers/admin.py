@@ -48,16 +48,13 @@ USERNAME_RULE = "帳號名稱只能用 3–30 個小寫英文、數字、底線�
 
 @router.get("/overview", response_model=AdminOverview)
 def overview(session: Session = Depends(get_session)):
-    """全站概況：今天訂單、進行中訂單、營業中店家、註冊學生、今天最熱門的店。"""
+    """全站概況：今天訂單、進行中訂單、營業中店家、註冊學生、今天最熱門的店（不含店家營收）。"""
     today = business_date()
     today_orders = session.exec(select(Order).where(Order.business_date == today)).all()
     stores = session.exec(select(Store)).all()
     names = {s.id: s.name for s in stores}
     per_store = Counter(o.store_id for o in today_orders)
-    revenue = Counter()
-    for o in today_orders:
-        if o.status == OrderStatus.picked_up:
-            revenue[o.store_id] += o.total_price
+    # 店家營收屬於店家的隱私資料，管理端不提供（只給訂單數）
     active = session.exec(
         select(func.count()).select_from(Order).where(Order.status != OrderStatus.picked_up)
     ).one()
@@ -66,7 +63,6 @@ def overview(session: Session = Depends(get_session)):
         business_date=today,
         today_orders=len(today_orders),
         today_online_orders=sum(1 for o in today_orders if o.source == "online"),
-        today_revenue=sum(revenue.values()),
         active_orders=active,
         stores_total=len(stores),
         stores_open=sum(1 for s in stores if s.is_open and not s.is_hidden),
@@ -74,7 +70,7 @@ def overview(session: Session = Depends(get_session)):
         students_registered=role_counts.get(Role.student, 0),
         store_accounts=role_counts.get(Role.store, 0),
         top_stores=[
-            TopStore(store_id=sid, name=names.get(sid, "?"), orders=n, revenue=revenue.get(sid, 0))
+            TopStore(store_id=sid, name=names.get(sid, "?"), orders=n)
             for sid, n in per_store.most_common(5)
         ],
     )

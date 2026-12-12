@@ -110,6 +110,9 @@ function StoreApp() {
   }
 
   const store = admin && admin.id === storeId ? admin : null
+  // 店家的營收、成本、盈餘是店家的隱私：管理員看不到「營業報表」「品項設定」，直接開 #reports / #costs 也只會回到看板
+  const tabs: Tab[] = isAdmin ? ['counter', 'board', 'calling'] : ['counter', 'board', 'calling', 'reports', 'costs']
+  const shownTab: Tab = isAdmin && (tab === 'reports' || tab === 'costs') ? 'board' : tab
 
   // 叫號螢幕：全螢幕大字，適合投影，不顯示後台的其他東西
   if (tab === 'calling' && storeId !== null) {
@@ -148,8 +151,8 @@ function StoreApp() {
       {store && (
         <>
           <nav className="tabs">
-            {(['counter', 'board', 'calling', 'reports', 'costs'] as Tab[]).map((name) => (
-              <button key={name} className={tab === name ? 'tab active' : 'tab'} onClick={() => go(name)}>
+            {tabs.map((name) => (
+              <button key={name} className={shownTab === name ? 'tab active' : 'tab'} onClick={() => go(name)}>
                 {name === 'counter'
                   ? t('tabCounter')
                   : name === 'board'
@@ -163,10 +166,10 @@ function StoreApp() {
             ))}
           </nav>
           <StorePanel store={store} onChange={setAdmin} />
-          {tab === 'counter' && <CounterPage key={store.id} store={store} onOrdered={loadAdmin} />}
-          {tab === 'board' && <OrderBoard key={store.id} store={store} onChanged={loadAdmin} />}
-          {tab === 'reports' && <ReportsPage key={store.id} store={store} onGoCosts={() => go('costs')} />}
-          {tab === 'costs' && <CostsPage key={store.id} store={store} />}
+          {shownTab === 'counter' && <CounterPage key={store.id} store={store} onOrdered={loadAdmin} />}
+          {shownTab === 'board' && <OrderBoard key={store.id} store={store} onChanged={loadAdmin} />}
+          {shownTab === 'reports' && <ReportsPage key={store.id} store={store} onGoCosts={() => go('costs')} />}
+          {shownTab === 'costs' && <CostsPage key={store.id} store={store} />}
         </>
       )}
     </div>

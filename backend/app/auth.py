@@ -16,7 +16,7 @@ Google 登入：見 app/google_auth.py（驗證 Google 的 ID token）與 router
 角色與權限：
   student  學生：自己的訂單、點數、回饋
   store    店家：只能管理自己綁定的那一家店（/store/{自己的 id}/...）
-  admin    管理員：/admin/... 全部，也可以看任何一家店的店家端
+  admin    管理員：/admin/... 全部；店家端只能看營運資料，看不到店家的營收報表和成本
 """
 
 import hashlib
@@ -40,6 +40,7 @@ NOT_LOGGED_IN = "請先登入"
 SESSION_EXPIRED = "登入已過期，請重新登入"
 FORBIDDEN = "沒有權限"
 WRONG_STORE = "這個帳號不能管理這家店"
+STORE_ONLY_FINANCIALS = "店家的營收和成本只有這家店自己的帳號能看"
 PHONE_REQUIRED = "請先設定手機號碼（訂單和點數都靠手機）"
 PASSWORD_TOO_SHORT = f"密碼至少要 {MIN_PASSWORD_LENGTH} 個字"
 
@@ -165,6 +166,14 @@ def current_admin(account: Account = Depends(current_account)) -> Account:
     if account.role != Role.admin:
         raise HTTPException(status_code=403, detail=FORBIDDEN)
     return account
+
+
+def store_financials_access(store_id: int, account: Account = Depends(current_account)) -> Account:
+    """店家的財務資料（營收 / 成本 / 盈餘報表、品項成本）只有綁定這家店的店家帳號能看。
+    管理員也不行：店家的營收和成本是店家的隱私。"""
+    if account.role == Role.store and account.store_id == store_id:
+        return account
+    raise HTTPException(status_code=403, detail=STORE_ONLY_FINANCIALS)
 
 
 def store_access(store_id: int, account: Account = Depends(current_account)) -> Account:

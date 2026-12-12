@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { getOverview, type Overview } from './api'
 import { useI18n } from './i18n'
 
-// 總覽：今天訂單、營收、進行中訂單、營業中店家、註冊學生、今天最熱門的店。每 10 秒更新。
+// 總覽：今天訂單、進行中訂單、營業中店家、註冊學生、今天最熱門的店。每 10 秒更新。
+// 店家營收是店家的隱私，管理端不顯示。
 export default function OverviewPage() {
   const { t, tError, lang } = useI18n()
   const [data, setData] = useState<Overview | null>(null)
@@ -21,7 +22,6 @@ export default function OverviewPage() {
     return () => clearInterval(timer)
   }, [])
 
-  const money = (n: number) => `NT$${n.toLocaleString(lang)}`
   const max = Math.max(1, ...(data?.top_stores.map((s) => s.orders) ?? [1]))
 
   return (
@@ -35,7 +35,6 @@ export default function OverviewPage() {
         <>
           <div className="stats">
             <Stat icon="🧾" label={t('statTodayOrders')} value={data.today_orders.toLocaleString(lang)} sub={t('statTodayOrdersSub', { n: data.today_online_orders })} />
-            <Stat icon="💰" label={t('statRevenue')} value={money(data.today_revenue)} sub={t('statRevenueSub')} />
             <Stat icon="⏳" label={t('statActive')} value={String(data.active_orders)} sub={t('statActiveSub')} />
             <Stat icon="🏪" label={t('statStoresOpen')} value={`${data.stores_open} / ${data.stores_total}`} sub={t('statStoresOpenSub', { total: data.stores_total, hidden: data.stores_hidden })} />
             <Stat icon="🎓" label={t('statStudents')} value={String(data.students_registered)} sub={t('statStudentsSub', { n: data.store_accounts })} />
@@ -52,7 +51,6 @@ export default function OverviewPage() {
                     <th>{t('colStore')}</th>
                     <th className="bar-col" />
                     <th className="num">{t('colOrders')}</th>
-                    <th className="num">{t('colRevenue')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -64,7 +62,6 @@ export default function OverviewPage() {
                         <div className="bar" style={{ width: `${(s.orders / max) * 100}%` }} />
                       </td>
                       <td className="num">{s.orders}</td>
-                      <td className="num">{money(s.revenue)}</td>
                     </tr>
                   ))}
                 </tbody>

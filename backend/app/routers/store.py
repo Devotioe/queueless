@@ -14,9 +14,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
-from app.auth import store_access
+from app.auth import store_access, store_financials_access
 from app.database import get_session
 from app.models import (
+    Account,
+    Role,
     CounterOrderCreate,
     MenuItem,
     MenuItemAdmin,
@@ -154,14 +156,19 @@ def get_store_item_or_404(store_id: int, item_id: int, session: Session) -> Menu
 
 
 @router.get("/menu", response_model=list[MenuItemAdmin])
-def list_menu_with_cost(store_id: int, session: Session = Depends(get_session)):
+def list_menu_with_cost(
+    store_id: int, session: Session = Depends(get_session), account: Account = Depends(store_access)
+):
     """店家端的菜單：含單位成本、預設製餐時間、近 30 天實際平均出餐時間與樣本數
     （學生端的 /stores/{id}/menu 不會回傳這些）。"""
     get_store_or_404(store_id, session)
-    return menu_admin_rows(session, store_id)
+    rows = menu_admin_rows(session, store_id)
+    if account.role != Role.store:  # 管理員：成本是店家的財務資料，不回傳
+        rows = [r.model_copy(update={"unit_cost": None}) for r in rows]
+    return rows
 
 
-@router.patch("/menu/{item_id}/cost", response_model=MenuItemAdmin)
+@router.patch("/menu/{item_id}/cost", response_model=MenuItemAdmin, dependencies=[Depends(store_financials_access)])
 def set_item_cost(store_id: int, item_id: int, data: MenuItemCostUpdate, session: Session = Depends(get_session)):
     """設定（或清除）某個品項的單位成本。"""
     item = get_store_item_or_404(store_id, item_id, session)
@@ -173,17 +180,24 @@ def set_item_cost(store_id: int, item_id: int, data: MenuItemCostUpdate, session
 
 
 @router.patch("/menu/{item_id}/prep", response_model=MenuItemAdmin)
-def set_item_prep(store_id: int, item_id: int, data: MenuItemPrepUpdate, session: Session = Depends(get_session)):
+def set_item_prep(
+    store_id: int,
+    item_id: int,
+    data: MenuItemPrepUpdate,
+    session: Session = Depends(get_session),
+    account: Account = Depends(store_access),
+):
     """設定（或清除）某個品項的預設製餐時間（分鐘）。設定後，含這個品項的訂單預估會用它來算。"""
     item = get_store_item_or_404(store_id, item_id, session)
     item.default_prep_minutes = data.default_prep_minutes
     session.add(item)
     session.commit()
     session.refresh(item)
-    return menu_admin_row(session, item)
+    row = menu_admin_row(session, item)
+    return row if account.role == Role.store else row.model_copy(update={"unit_cost": None})
 
 
-@router.get("/report", response_model=StoreReport)
+@router.get("/report", response_model=StoreReport, dependencies=[Depends(store_financials_access)])
 def get_report(
     store_id: int,
     period: Literal["day", "month", "year"] = "day",
