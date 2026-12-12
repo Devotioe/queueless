@@ -86,7 +86,7 @@ queueless/
 
 | Role | Logs in with | Can do |
 | --- | --- | --- |
-| `student` | mobile number + password (self sign-up in the student app) | Order, see own orders / points / history, confirm pickup, give feedback, personalised recommendations |
+| `student` | mobile number + password (self sign-up in the student app), or an NCCU Google account (optional, see below) | Order, see own orders / points / history, confirm pickup, give feedback, personalised recommendations |
 | `store` | username (e.g. `store6`) + password, bound to one shop | Everything under `/store/{its own id}/...`: counter, board, open/pause, item costs & prep times, reports |
 | `admin` | username + password | `/admin/...` (overview, shops, accounts) and the store app for **any** shop |
 
@@ -161,6 +161,41 @@ A real environment variable (`export OPENAI_API_KEY=…`, or `$env:OPENAI_API_KE
 | `QUEUELESS_AI` | (on) | `off` forces rule-based picks |
 
 **Cost control:** results are cached for 2 minutes per student / rounded location (~100 m) / hour / candidate set / request, so the 30-second refresh of an open screen mostly hits the cache; free text is limited to 80 characters; each user may trigger at most 12 real calls a minute (60 for the whole server), after which the fallback is used. Every real call prints one line to the backend log: model, prompt / completion tokens, latency and an estimated cost (never the key). **Measured with `gpt-6-luna`** (US$0.10 / 1M input tokens, US$0.50 / 1M output): about 1,500–1,950 input + 130–160 output tokens per call for the default picks (≈ US$0.00025), and 2,500–2,750 input + 115–160 output for a typed request (≈ US$0.00033), roughly 1.5–2.5 s each. That is about **NT$0.01 per call, or NT$10 per 1,000 calls**; a screen left open costs at most about NT$0.3 per hour.
+
+### NCCU Google sign-in (optional, `backend/app/google_auth.py`)
+
+Students can sign in with their NCCU Google account (`@g.nccu.edu.tw`, or `@nccu.edu.tw`) instead of a password. It is **off by default**: with no `GOOGLE_CLIENT_ID` the Google button is hidden and mobile + password login works exactly as before. It uses Google Identity Services in the browser; there is no Supabase and no extra database: Google accounts live in our own SQLite `Account` table and use the same session tokens as password login.
+
+**How it works**
+
+1. The student app asks `GET /auth/google/config`. If a client ID is configured it loads Google's script and shows the **Sign in with Google** button on the login / sign-up page (and **Link Google** under *Me → Account*).
+2. Google returns an **ID token** (a signed JWT). The browser POSTs it to `POST /auth/google`.
+3. The backend sends the token to Google's `tokeninfo` endpoint, which checks the signature and expiry. We then check: `aud` = our `GOOGLE_CLIENT_ID` (a token issued to some other site is rejected), `iss` = Google, not expired, email verified, email domain is `g.nccu.edu.tw` / `nccu.edu.tw` (override with `GOOGLE_ALLOWED_DOMAINS`), and the `hd` claim, if present, is one of those too.
+4. Valid → the backend finds the account by the Google `sub` (the permanent Google user id; the email may change) or creates a **student** account (`is_new: true`), then returns our normal `{token, account}`. After that, requests are identical to password login. Google users can never become store / admin accounts.
+
+**Phone number.** Orders, points and "my orders" are keyed by mobile number, so a Google account needs one:
+
+- A brand-new Google account has no phone yet (`account.phone = null`, internal login `google-xxxxxxxx`). The app sends it to **#phone**: "one more step, enter your mobile number" (it stays there until a number is saved; there is a log-out button). Ordering without a phone returns 409.
+- Saving the phone (`POST /auth/phone`) turns it into a normal student account whose login is that number, so past orders and points on that number carry over, then the app continues to the **#onboarding** survey (skippable) like a phone sign-up.
+- If that number already belongs to a phone + password account, saving is refused (409). Log in to that account with the phone + password and use **Me → Account → Link Google** (`POST /auth/google/link`); afterwards both ways open the same account. A returning Google user goes straight in and is never asked again.
+- A Google-only account has no password. *Me → Account → Set a password* lets them also log in with mobile + password.
+- Same caveat as phone sign-up: the number is **not verified by SMS**, so anyone could type someone else's number. Fine for a class demo.
+
+**Set it up** (needs a Google account; about 5 minutes; **one person creates the client ID and shares it with the team**, it is not a secret):
+
+1. Open <https://console.cloud.google.com/> → project picker → **New project** (name e.g. `queueless`).
+2. **APIs & Services → OAuth consent screen** (called *Google Auth Platform* in newer consoles) → **Get started** → app name `Queueless`, your email as support email → Audience **External** → finish. Then under **Audience** press **Publish app** (so every NCCU student can sign in; the app only asks for basic email / profile, so no Google review is needed). If you leave it in *Testing*, only the test users you add there can sign in.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID** (*Google Auth Platform → Clients → Create client*) → Application type **Web application** → name `Queueless web`.
+4. **Authorized JavaScript origins** → *Add URI*: `http://localhost:5760` (add `http://127.0.0.1:5760` too if you use that address). If you start the demo with `--port-base N`, add `http://localhost:N+1` (for example 9461 for `--port-base 9460`). Leave **Authorized redirect URIs** empty: the button works without one. Press **Create** and copy the **Client ID** (`1234567890-abc….apps.googleusercontent.com`). You do **not** need the client secret.
+5. In the project root run `cp .env.example .env`, set `GOOGLE_CLIENT_ID=<the client ID>` in `.env` (git-ignored), and restart `python demo.py`. The terminal then shows a `🔐 Google 登入  已啟用` line (enabled); open <http://localhost:5760> → Log in → the Google button appears. Google can take a few minutes to accept a new origin.
+6. Limits: Google only allows `localhost` over plain HTTP, so the Google button works on `http://localhost:5760` but **not** on a phone using `http://192.168.x.x:5760` (`--lan`); phone + password login still works there. A public deployment would need HTTPS and its own origin.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | (empty) | Empty = no Google button, `/auth/google*` returns 404 |
+| `GOOGLE_ALLOWED_DOMAINS` | `g.nccu.edu.tw,nccu.edu.tw` | Allowed email domains, comma separated |
+
+Backend tests (mocked Google, no network): `cd backend && pip install -r requirements-dev.txt && python -m pytest tests -q`.
 
 ## Quick start (one command)
 
@@ -280,7 +315,11 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | POST | `/auth/login` | 🔓 `{login, password, portal}` → `{token, expires_at, account}`. `login` = mobile (students) or username; `portal` = `student` / `store` / `admin` rejects the wrong kind of account (admins may use the store app) |
 | POST | `/auth/logout` | Revokes the current token |
 | GET | `/auth/me` | Current account |
-| POST | `/auth/password` | Change password `{old_password, new_password}` (other sessions are logged out) |
+| GET | `/auth/google/config` | 🔓 `{enabled, client_id, allowed_domains}`; `enabled` is false when `GOOGLE_CLIENT_ID` is not set |
+| POST | `/auth/google` | 🔓 NCCU Google sign-in `{credential}` (Google ID token) → `{token, expires_at, account, is_new, needs_phone}`; 401 invalid / wrong audience / expired, 403 not an NCCU email, 404 when Google sign-in is off |
+| POST | `/auth/google/link` | Link your NCCU Google account to the logged-in student account `{credential}` |
+| POST | `/auth/phone` | Google-only student sets the mobile number `{phone}` (409 if it already belongs to another account) |
+| POST | `/auth/password` | Change password `{old_password, new_password}` (other sessions are logged out); a Google-only account with no password can leave `old_password` empty to set one |
 | GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | Store list (search, filter, sort by wait) | Each store includes `rating`, `rating_count`, `ratings_as_of` (Google Maps snapshot, null if unknown).
 | GET | `/leaderboard?kind=food\|drink&limit=10` | 🔓 Home weekly board: item servings ranking for this week (since Monday 12:00 Asia/Taipei) in ready / picked-up orders, with weekly servings, orders, students and the next reset time |
 | GET | `/categories` | All categories |

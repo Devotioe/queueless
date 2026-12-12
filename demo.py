@@ -164,6 +164,27 @@ def ai_status():
     return "已啟用（模型 {}）".format(keys["OPENAI_MODEL"] or "gpt-6-luna")
 
 
+def google_status(student_port):
+    """政大 Google 登入有沒有設定 GOOGLE_CLIENT_ID（只判斷有沒有；Client ID 不是秘密，但也不整串印出來）。"""
+    client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    if not client_id:
+        for path in (ROOT / ".env", BACKEND / ".env"):
+            try:
+                lines = path.read_text(encoding="utf-8-sig").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                line = line.strip()
+                if line.startswith("export "):
+                    line = line[7:].lstrip()
+                name, _, value = line.partition("=")
+                if name.strip() == "GOOGLE_CLIENT_ID" and not line.startswith("#") and value.strip().strip("\"'") and not client_id:
+                    client_id = value.strip().strip("\"'")
+    if not client_id:
+        return "沒有設定 GOOGLE_CLIENT_ID → 不顯示 Google 按鈕，只能用手機 + 密碼登入（設定方式請看 README 的「政大 Google 登入」）"
+    return f"已啟用（Client ID {client_id[:14]}…）。Google Cloud 的「已授權的 JavaScript 來源」要有 http://localhost:{student_port}"
+
+
 def run_logged(cmd, cwd, log_path, append=False):
     with open(log_path, "ab" if append else "wb") as log:
         return subprocess.run(cmd, cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT, env=child_env()).returncode
@@ -443,6 +464,7 @@ def main():
     say(f"   🛠️  管理端  http://localhost:{admin_port}   （總覽 / 店家管理 / 帳號管理）")
     say(f"   ⚙️  API 文件 http://localhost:{backend_port}/docs")
     say(f"   ✨ AI 推薦  {ai_status()}")
+    say(f"   🔐 Google 登入  {google_status(student_port)}")
     if ip:
         say(f"   📱 手機（同一個 Wi-Fi）學生端 http://{ip}:{student_port}　店家端 http://{ip}:{store_port}　管理端 http://{ip}:{admin_port}")
     say("   🔑 demo 帳號（課堂等級登入，走一般 HTTP，別用真實密碼）：")

@@ -86,7 +86,7 @@ queueless/
 
 | 角色 | 怎麼登入 | 可以做什麼 |
 | --- | --- | --- |
-| `student` 學生 | 手機 + 密碼（學生端可以自己註冊） | 點餐、看自己的訂單 / 點數 / 紀錄、按已取餐、回饋、個人化推薦 |
+| `student` 學生 | 手機 + 密碼（學生端可以自己註冊），或政大 Google 帳號（選用，見下方） | 點餐、看自己的訂單 / 點數 / 紀錄、按已取餐、回饋、個人化推薦 |
 | `store` 店家 | 帳號名稱（例如 `store6`）+ 密碼，綁定一家店 | `/store/{自己的 id}/...` 全部：櫃台、看板、營業 / 暫停、品項成本與製餐時間、報表 |
 | `admin` 管理員 | 帳號名稱 + 密碼 | `/admin/...`（總覽、店家、帳號），以及用店家端查看**任何一家**店 |
 
@@ -161,6 +161,41 @@ python demo.py            # 找到 key 的話會印出「✨ AI 推薦  已啟�
 | `QUEUELESS_AI` | （開） | 設成 `off` 強制只用規則推薦 |
 
 **控制成本：** 同一個學生、同一個位置（四捨五入到約 100 公尺）、同一個小時、同一份候選名單、同一句需求，結果快取 2 分鐘，所以畫面每 30 秒重抓一次大多會命中快取；自由文字最多 80 字；每個使用者每分鐘最多觸發 12 次真的呼叫（全站 60 次），超過就走 fallback。每次真的呼叫都會在後端 log 印一行：模型、輸入 / 輸出 tokens、花的時間和估計費用（不會印 key）。**用 `gpt-6-luna` 實測**（每百萬 tokens 輸入 US$0.10、輸出 US$0.50）：預設推薦每次約 1,500–1,950 輸入 + 130–160 輸出 tokens（約 US$0.00025），打自由文字約 2,500–2,750 輸入 + 115–160 輸出（約 US$0.00033），每次約 1.5–2.5 秒。大約**每次 NT$0.01、1,000 次 NT$10**；畫面一直開著，每小時最多約 NT$0.3。
+
+### 政大 Google 登入（選用，`backend/app/google_auth.py`）
+
+學生可以用政大 Google 帳號（`@g.nccu.edu.tw`，或 `@nccu.edu.tw`）登入，不用密碼。**預設關閉**：沒設 `GOOGLE_CLIENT_ID` 就不顯示 Google 按鈕，手機 + 密碼登入和以前完全一樣。前端用 Google Identity Services，**沒有用 Supabase，也沒有多一個資料庫**：Google 帳號就存在我們自己的 SQLite `Account` 表，登入後發的 session token 和密碼登入一樣。
+
+**運作方式**
+
+1. 學生端先問 `GET /auth/google/config`；有設 client ID 才會載入 Google 的程式，在登入 / 註冊頁顯示 **用 Google 登入** 按鈕（以及「我的 → 帳號」裡的**綁定 Google**）。
+2. Google 回傳一串 **ID token**（Google 簽名的 JWT），瀏覽器把它 POST 給 `POST /auth/google`。
+3. 後端把 token 丟給 Google 的 `tokeninfo` 端點（Google 幫我們驗簽名和有效期），我們再檢查：`aud` 等於我們的 `GOOGLE_CLIENT_ID`（別的網站拿到的 token 不能拿來登入）、`iss` 是 Google、沒過期、email 已驗證、email 網域是 `g.nccu.edu.tw` / `nccu.edu.tw`（可用 `GOOGLE_ALLOWED_DOMAINS` 改），token 若有 `hd` 欄位也必須是政大網域。
+4. 通過後用 Google 的 `sub`（永久不變的使用者 ID，email 可能會變）找帳號，找不到就建立一個**學生**帳號（`is_new: true`），回傳和平常一樣的 `{token, account}`。之後的請求和密碼登入完全相同。Google 登入的帳號不可能變成店家 / 管理員。
+
+**手機號碼怎麼辦？** 訂單、點數、「我的訂單」都是用手機號碼當識別，所以 Google 帳號也要有一支：
+
+- 第一次用 Google 登入的新帳號還沒有手機（`account.phone = null`，內部帳號是 `google-xxxxxxxx`）。學生端會帶去 **#phone**：「還差一步，輸入你的手機」，沒存手機之前不管走到哪都會被帶回來（有「登出」鈕）；沒有手機直接點餐，後端回 409。
+- 存手機（`POST /auth/phone`）後，這個帳號就成為一般的學生帳號，帳號 = 這支手機，這支手機以前的訂單和點數會接上；接著和手機註冊一樣跳 **#onboarding** 口味小問卷（可略過）。
+- 如果那支手機已經是手機 + 密碼註冊的帳號，會被拒絕（409）。請先用手機 + 密碼登入那個帳號，再到「**我的 → 帳號 → 綁定 Google**」（`POST /auth/google/link`）；綁好之後兩種方式都進同一個帳號。再次用 Google 登入的人直接進去，不會再被問手機。
+- 只用 Google 登入的帳號沒有密碼；在「我的 → 帳號 → 設定密碼」設一個，就也能用手機 + 密碼登入。
+- 和手機註冊一樣，手機號碼**沒有做簡訊驗證**，有人可以填別人的號碼。課堂 demo 可以接受。
+
+**怎麼設定**（要有 Google 帳號，約 5 分鐘；**由一個人建立 client ID 再給全組用就好**，Client ID 不是秘密）：
+
+1. 開 <https://console.cloud.google.com/> → 上方專案選單 → **新增專案**（名稱例如 `queueless`）。
+2. **API 和服務 → OAuth 同意畫面**（新版叫 *Google Auth Platform*）→ **開始使用** → 應用程式名稱 `Queueless`、支援電子郵件填你的 → 對象選**外部** → 完成。接著在「**對象**」按**發布應用程式**（這樣每個政大學生都能登入；只要求基本的 email / 個人資料，不用送 Google 審核）。留在「測試中」的話，只有你在那裡加入的測試使用者能登入。
+3. **API 和服務 → 憑證 → 建立憑證 → OAuth 用戶端 ID**（新版：*Google Auth Platform → 用戶端 → 建立用戶端*）→ 應用程式類型選 **網頁應用程式** → 名稱 `Queueless web`。
+4. **已授權的 JavaScript 來源** → 新增 URI：`http://localhost:5760`（如果你習慣用 `127.0.0.1` 也加 `http://127.0.0.1:5760`）。用 `--port-base N` 啟動的話，要加 `http://localhost:N+1`（例如 `--port-base 9460` 就加 9461）。**已授權的重新導向 URI 留空**（這個按鈕不需要）。按**建立**，複製 **用戶端 ID**（長得像 `1234567890-abc….apps.googleusercontent.com`）。**不需要**用戶端密鑰。
+5. 在專案根目錄：`cp .env.example .env`，把 `.env` 裡的 `GOOGLE_CLIENT_ID=` 後面貼上用戶端 ID（`.env` 在 .gitignore，不會被 commit），重跑 `python demo.py`；終端機會印出「🔐 Google 登入  已啟用」，打開 <http://localhost:5760> → 登入，就會看到 Google 按鈕。新加的來源 Google 可能要幾分鐘才生效。
+6. 限制：Google 只允許 `localhost` 用一般 HTTP，所以 Google 按鈕在 `http://localhost:5760` 可以用，但手機用 `http://192.168.x.x:5760`（`--lan`）**不能用**；手機上仍然可以用手機 + 密碼登入。要公開部署的話需要 HTTPS 和自己的網域。
+
+| 設定 | 預設 | 意思 |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | （空） | 沒設定 = 不顯示 Google 按鈕，`/auth/google*` 回 404 |
+| `GOOGLE_ALLOWED_DOMAINS` | `g.nccu.edu.tw,nccu.edu.tw` | 允許的 email 網域（逗號分隔） |
+
+後端測試（Google 用 mock，不用連網）：`cd backend && pip install -r requirements-dev.txt && python -m pytest tests -q`。
 
 ## 最快的方式：一鍵啟動
 
@@ -280,7 +315,11 @@ npm run build       # 打包成正式版（輸出到 dist/）
 | POST | `/auth/login` | 🔓 `{login, password, portal}` → `{token, expires_at, account}`。`login` = 學生的手機或帳號名稱；`portal` = `student` / `store` / `admin`，擋掉用錯端登入（管理員可以登入店家端） |
 | POST | `/auth/logout` | 讓目前的 token 失效 |
 | GET | `/auth/me` | 目前登入的帳號 |
-| POST | `/auth/password` | 改密碼 `{old_password, new_password}`（其他裝置會被登出） |
+| GET | `/auth/google/config` | 🔓 `{enabled, client_id, allowed_domains}`；沒設 `GOOGLE_CLIENT_ID` 時 `enabled` 是 false |
+| POST | `/auth/google` | 🔓 政大 Google 登入 `{credential}`（Google ID token）→ `{token, expires_at, account, is_new, needs_phone}`；401 token 無效 / aud 不對 / 過期，403 不是政大 email，404 沒開 Google 登入 |
+| POST | `/auth/google/link` | 把政大 Google 帳號綁到目前登入的學生帳號 `{credential}` |
+| POST | `/auth/phone` | 只用 Google 登入的學生設定手機 `{phone}`（手機已經是別的帳號 → 409） |
+| POST | `/auth/password` | 改密碼 `{old_password, new_password}`（其他裝置會被登出）；只用 Google 登入、還沒有密碼的帳號 `old_password` 留空就能設定密碼 |
 | GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | 店家列表（搜尋、篩選、依等待排序） | 每家店附 `rating`、`rating_count`、`ratings_as_of`（Google 地圖星等快照，查不到為 null）。
 | GET | `/leaderboard?kind=food\|drink&limit=10` | 🔓 首頁本週人氣榜：本週（週一 12:00 台灣時間起）已做好 / 已取餐訂單的品項份數排名，附本週份數、訂單數、同學數和下次結算時間 |
 | GET | `/categories` | 所有類別 |
