@@ -43,7 +43,12 @@ export default function HoursPage({ store, readOnly, onSaved }: { store: StoreAd
     edit({ ...week, [day]: week[day].map((r, i) => (i === index ? (side === 0 ? [value, r[1]] : [r[0], value]) : r)) })
   const addRange = (day: Day) => {
     const last = week[day][week[day].length - 1]
-    edit({ ...week, [day]: [...week[day], last ? [last[1] === '00:00' ? '18:00' : last[1], '20:00'] : ['11:00', '14:00']] })
+    // 新增的時段接在最後一段後面、預設 2 小時；不會產生空時段
+    const start = last ? (last[1] === '00:00' ? '18:00' : last[1]) : '11:00'
+    const [sh, sm] = start.split(':').map(Number)
+    const endMin = Math.min(sh * 60 + sm + 120, 23 * 60 + 59)
+    const end = last || endMin > sh * 60 + sm ? `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}` : '14:00'
+    edit({ ...week, [day]: [...week[day], last ? [start, end] : ['11:00', '14:00']] })
   }
   const removeRange = (day: Day, index: number) => edit({ ...week, [day]: week[day].filter((_, i) => i !== index) })
   const copyFrom = (from: Day, to: Day[]) => {

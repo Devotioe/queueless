@@ -197,6 +197,18 @@ python demo.py            # 找到 key 的話會印出「✨ AI 推薦  已啟�
 
 後端測試（Google 用 mock，不用連網）：`cd backend && pip install -r requirements-dev.txt && python -m pytest tests -q`。
 
+### 營業時間（`backend/app/hours.py`、`backend/seed_hours.py`、`backend/app/clock.py`）
+
+每家店都有每週營業時間（台灣時間）。**沒營業就不能點餐**：學生端會把點餐鈕鎖起來，推薦和 AI 推薦也會跳過休息中的店。
+
+- **格式**（`Store.opening_hours`，JSON 文字）：`{"mon": [["11:00","14:00"],["17:00","20:00"]], …, "sun": []}`。一天最多 4 段；`[]` = 當天公休；結束時間 `"24:00"` = 午夜；結束比開始早（`17:30`–`01:00`）= 跨夜，算在開始那天；首尾相接的時段會合併；結束那一分鐘已經不營業。**沒有**營業時間資料（NULL／空）的店不受限制；七天都是空的 = 整週休息。
+- **兩個不同的開關。** `is_open` 是店家手動的「暫停接單」；`open_now` = 沒暫停**而且**在營業時間內；`closed_reason` 是 `"paused"`、`"hours"` 或 `null`。店家 API 另外回傳 `today_ranges`、`closes_at`、`next_open_at`、`opening_hours`、`hours_verified`、`hours_source`、`hours_note`、`server_now`（學生端用伺服器的時間，不是手機的）。
+- **誰會被擋**（`services.create_order`）：**暫停接單**擋所有訂單（線上、店家櫃台、管理員櫃台）；**營業時間**擋線上訂單和管理員櫃台單；**店家帳號自己的櫃台點餐**在營業時間外仍可下單（店員可能還在服務現場客人），但暫停接單時不行。被擋時回 **409**，`detail = {code, message, message_zh, message_en, store_id, next_open_at}`，`code` 是 `store_closed`、`store_paused` 或 `pickup_after_close`。`pickup_after_close`：線上訂單預估完成時間晚於這一段的打烊時間也會被拒絕（detail 帶 `closes_at`、`estimated_ready_at`），避免答應了做不出來的餐。其他錯誤仍是純文字。
+- **學生端。** 列表卡片、店家頁、地圖彈窗都顯示 營業中／休息中 和今日時間；店家頁有整週表格、「已查證／估計」標記和來源。休息中 = 顯示下次開門時間、加入購物車和送出都鎖住。頁面每 5 秒更新，所以逛到一半打烊會馬上鎖住；購物車留在 `sessionStorage`（顯示「購物車的餐點先幫你留著」）。
+- **店家端。** 新分頁「**營業時間**」：每天可加多段、「週一套用到週二～五」、備註，用 `PUT /store/{id}/hours` 儲存（只有該店自己的帳號；管理員 403、格式錯誤 422；`{"opening_hours": null}` = 清除）。店家自己改的標記為已查證、來源 = 店家自行設定。管理端**只能看**（店家管理 → 營業時間欄／對話框）。
+- **資料。** 種子（`backend/seed_hours.py`）有 34 家店，每家附來源連結和「已查證／估計」；**8 家是估計**（找不到可靠資料或資料互相矛盾），大隻佬食堂的資料可能過時（商工登記顯示舊公司已停業）。舊資料庫會自動加欄位，`seed_updates` 只在店家沒有營業時間時才補，不會蓋掉店家自己改的。正式上線前請實地確認。
+- **Demo 時鐘。** 非午餐時間要 demo：`python demo.py --fake-now "2026-12-14 12:10"`（台灣時間，週一午餐）。只啟動後端也可以用環境變數 `QUEUELESS_FAKE_NOW="2026-12-14 12:10"`。假時間從那一刻起**照常走**；加 `--fake-freeze`（`QUEUELESS_FAKE_FREEZE=1`）會凍結（測試用）。`QUEUELESS_FAKE_ANCHOR`（epoch 秒）由 `demo.py` 設定，讓種子腳本和後端用同一個起點，不用自己設。`demo.py` 會印一行 `🕒` 說明用的是哪種時間。所有讀時間的地方（營業時間、訂單時間、今日統計、每週人氣榜、推薦）都走 `app/clock.py`；格式錯誤後端會直接啟動失敗。不加參數就是真實時間，晚上或週末多數店會是休息中。
+
 ## 最快的方式：一鍵啟動
 
 **macOS、Linux、Windows 都用同一個指令**。需要 Python 3.10+ 和 Node.js 18+（不用再裝別的）。在專案資料夾執行：
@@ -337,6 +349,7 @@ npm run build       # 打包成正式版（輸出到 dist/）
 | GET | `/customers/{phone}/orders` | 🎓 自己的最近訂單 |
 | GET | `/store/{id}` | 🏪（所有 `/store/...` 都是）店家後台資訊（+ 預估準確度統計） |
 | PATCH | `/store/{id}/open` | 暫停 / 開始接單 |
+| PUT | `/store/{id}/hours` | 🏪 設定每週營業時間：`{"opening_hours": {...}, "hours_note": ""}`（`null` = 清除；只有該店自己的帳號，管理員 403） |
 | GET | `/store/{id}/menu` | 店家端菜單（含 `unit_cost`、`default_prep_minutes`、`avg_prep_minutes_30d` 與 `prep_sample_count`；學生端 `/stores/{id}/menu` 不含這些；管理員看到的 `unit_cost` 一律是 `null`） |
 | PATCH | `/store/{id}/menu/{item_id}/cost` | 🏪 設定 / 清除品項單位成本：`{"unit_cost": 58}` / `{"unit_cost": null}`（只有這家店自己的帳號，管理員會得到 403） |
 | PATCH | `/store/{id}/menu/{item_id}/prep` | 設定 / 清除品項預設製餐時間（分鐘，1–120）：`{"default_prep_minutes": 4}` / `{"default_prep_minutes": null}` |
