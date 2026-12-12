@@ -337,3 +337,20 @@ def list_customer_orders(phone: str, session: Session = Depends(get_session), ac
         select(Order).where(Order.phone == phone).order_by(Order.id.desc()).limit(20)
     ).all()
     return [order_to_read(session, o) for o in orders]
+
+
+# ---------------------------------------------------------------------------
+# 首頁：本週人氣榜（頒獎台 / Top 10）
+# ---------------------------------------------------------------------------
+
+
+@router.get("/leaderboard")
+def get_leaderboard(
+    kind: Literal["food", "drink"] = "food",
+    limit: int = Query(default=10, ge=1, le=50),
+    session: Session = Depends(get_session),
+):
+    """🔓 本週人氣榜：本週（週一 12:00 台灣時間起）已做好 / 已取餐訂單裡各品項的份數排名。kind = food / drink。"""
+    from app.leaderboard import leaderboard
+
+    return leaderboard(session, kind, limit)
