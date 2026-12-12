@@ -24,7 +24,8 @@ from statistics import median
 from fastapi import HTTPException
 from sqlmodel import Session, func, select
 
-from app import config
+from app import clock, config
+from app.hours import HoursStatus, hours_status, parse_hours
 from app.phone import mask_phone
 from app.models import (
     ACTIVE_STATUSES,
@@ -48,7 +49,7 @@ from app.models import (
     utc_now,
 )
 
-BUSINESS_TZ = timezone(timedelta(hours=config.BUSINESS_UTC_OFFSET_HOURS))
+BUSINESS_TZ = clock.BUSINESS_TZ
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
@@ -200,6 +201,8 @@ def store_to_read(session: Session, store: Store) -> StoreRead:
     basis = PrepBasis(session, store.id)
     system = round(queue_wait_minutes(orders, basis.system, basis.fallback))
     actual = round(queue_wait_minutes(orders, basis.actual, basis.fallback))
+    now = clock.now()
+    hours = hours_status(store.opening_hours, now)
     return StoreRead(
         id=store.id,
         name=store.name,
@@ -217,6 +220,17 @@ def store_to_read(session: Session, store: Store) -> StoreRead:
         rating=store.rating,
         rating_count=store.rating_count,
         ratings_as_of=store.ratings_as_of,
+        open_now=store.is_open and hours.open_now,
+        closed_reason=None if (store.is_open and hours.open_now) else ("paused" if not store.is_open else "hours"),
+        has_hours=hours.has_hours,
+        opening_hours=parse_hours(store.opening_hours),
+        today_ranges=hours.today_ranges,
+        closes_at=hours.closes_at,
+        next_open_at=hours.next_open_at,
+        hours_verified=store.hours_verified,
+        hours_source=store.hours_source,
+        hours_note=store.hours_note,
+        server_now=now,
     )
 
 
@@ -359,6 +373,51 @@ def next_pickup_number(session: Session, store_id: int, date: str) -> int:
     return (current or 0) + 1
 
 
+WEEKDAY_ZH = "一二三四五六日"
+WEEKDAY_EN = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def describe_time(moment: datetime, now: datetime) -> tuple[str, str]:
+    """把一個時間點說成 (中文, 英文)：今天 17:00 / 明天 11:30 / 週一 11:30（台灣時間）。"""
+    local, today = moment.astimezone(BUSINESS_TZ), now.astimezone(BUSINESS_TZ).date()
+    clock_text = local.strftime("%H:%M")
+    delta = (local.date() - today).days
+    if delta == 0:
+        return f"今天 {clock_text}", f"today {clock_text}"
+    if delta == 1:
+        return f"明天 {clock_text}", f"tomorrow {clock_text}"
+    return f"週{WEEKDAY_ZH[local.weekday()]} {clock_text}", f"{WEEKDAY_EN[local.weekday()]} {clock_text}"
+
+
+def closed_error(code: str, zh: str, en: str, store: Store, **extra) -> HTTPException:
+    """409 的詳細內容是物件：message（繁中，舊前端直接顯示）、message_zh、message_en、code 讓前端自己選語言。"""
+    detail = {"code": code, "message": zh, "message_zh": zh, "message_en": en, "store_id": store.id, **extra}
+    return HTTPException(status_code=409, detail=detail)
+
+
+def check_store_accepting(store: Store, now: datetime, hours: HoursStatus, check_hours: bool) -> None:
+    """店家暫停接單 / 不在營業時間就丟 409。check_hours=False 時只看暫停開關（店家自己的櫃台點餐）。"""
+    if not store.is_open:
+        raise closed_error(
+            "store_paused",
+            f"「{store.name}」目前暫停接單，無法下單。",
+            f"{store.name} has paused taking orders, so you can't order right now.",
+            store,
+        )
+    if check_hours and not hours.open_now:
+        if hours.next_open_at:
+            nxt_zh, nxt_en = describe_time(hours.next_open_at, now)
+            zh = f"「{store.name}」目前休息中，無法下單。下次營業：{nxt_zh}。"
+            en = f"{store.name} is closed right now, so you can't order. Next opens {nxt_en}."
+        else:
+            zh = f"「{store.name}」目前休息中，無法下單。"
+            en = f"{store.name} is closed right now, so you can't order."
+        raise closed_error(
+            "store_closed", zh, en, store,
+            next_open_at=hours.next_open_at.isoformat() if hours.next_open_at else None,
+        )
+
+
 def create_order(
     session: Session,
     store: Store,
@@ -366,14 +425,20 @@ def create_order(
     customer_name: str | None,
     phone: str | None,
     lines: list[OrderItemCreate],
+    enforce_hours: bool = True,
 ) -> Order:
-    """建立訂單（線上和櫃台共用）：檢查菜單、算總價、給取餐號碼、記下當下的預估。
-    線上訂單的姓名和手機要在呼叫前先驗證過；櫃台兩者都可以是 None。"""
-    if not store.is_open:
-        # 409 Conflict：請求本身沒錯，但目前的狀態不允許（店家暫停接單）
-        raise HTTPException(status_code=409, detail="這家店目前暫停接單")
+    """建立訂單（線上和櫃台共用）：檢查營業狀態、菜單、算總價、給取餐號碼、記下當下的預估。
+    線上訂單的姓名和手機要在呼叫前先驗證過；櫃台兩者都可以是 None。
 
+    營業規則（409 Conflict：請求本身沒錯，但目前的狀態不允許）：
+      - 店家按了「暫停接單」→ 線上、櫃台都不能下單。
+      - 不在營業時間內 → 學生線上訂單和「非店家本人」的櫃台訂單不能下單；
+        店家自己的櫃台點餐（enforce_hours=False）不受營業時間限制，因為人已經在店裡服務客人了。
+      - 線上訂單的預計完成時間如果晚於這一段的打烊時間，也擋下來（取餐前店就關了）。"""
     now = utc_now()
+    hours = hours_status(store.opening_hours, now)
+    check_store_accepting(store, now, hours, check_hours=enforce_hours)
+
     date = business_date(now)
     order = Order(
         store_id=store.id,
@@ -402,8 +467,22 @@ def create_order(
     session.add(order)
     session.flush()  # 先拿到 order.id，才能算前面有幾張單
     _, wait, _ = estimate_for_order(session, order, store)
+    ready_at = now + timedelta(minutes=wait)
+    if enforce_hours and hours.closes_at is not None and ready_at > hours.closes_at:
+        # 預計做好的時候店已經打烊 → 不收單（不留下這張訂單）
+        session.rollback()
+        ready_zh = ready_at.astimezone(BUSINESS_TZ).strftime("%H:%M")
+        close_zh = hours.closes_at.astimezone(BUSINESS_TZ).strftime("%H:%M")
+        raise closed_error(
+            "pickup_after_close",
+            f"「{store.name}」預計 {ready_zh} 才做得好，但 {close_zh} 就打烊了，來不及取餐，請改天再訂。",
+            f"{store.name} would only finish your order around {ready_zh}, but it closes at {close_zh}, so we can't take it. Please try another time.",
+            store,
+            closes_at=hours.closes_at.isoformat(),
+            estimated_ready_at=ready_at.isoformat(),
+        )
     order.initial_wait_minutes = wait
-    order.initial_estimated_ready_at = now + timedelta(minutes=wait)
+    order.initial_estimated_ready_at = ready_at
     session.add(order)
     session.commit()
     session.refresh(order)

@@ -31,11 +31,14 @@ from enum import Enum
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
+from app import clock
+
 
 
 def utc_now() -> datetime:
-    """取得現在的時間（UTC）。存 UTC 是好習慣，顯示時再換成台灣時間。"""
-    return datetime.now(timezone.utc)
+    """取得現在的時間（UTC）。存 UTC 是好習慣，顯示時再換成台灣時間。
+    走 app.clock：平常就是系統時間，demo 時可以用 QUEUELESS_FAKE_NOW 假裝現在是別的時間。"""
+    return clock.now()
 
 
 class OrderStatus(str, Enum):
@@ -91,7 +94,12 @@ class Store(SQLModel, table=True):
     latitude: float | None = None  # 緯度、經度：之後做地圖用
     longitude: float | None = None
     description: str = ""
-    is_open: bool = True  # 店家可以暫停接單（線上和櫃台都不能下單）
+    is_open: bool = True  # 店家可以暫停接單（線上和櫃台都不能下單）。這是「臨時休息」開關，跟營業時間是兩件事：要同時「沒暫停」且「在營業時間內」才能下單
+    # 每週營業時間（JSON 字串，格式見 app/hours.py）。None / 空 = 沒有資料 → 不限制點餐
+    opening_hours: str | None = None
+    hours_verified: bool = False  # True = 有官方 / 店家 / 可靠來源可以對照；False = 估計值（demo 用）
+    hours_source: str = ""  # 來源說明（網址或「估計」的理由）
+    hours_note: str = ""  # 備註，例如「寒暑假另行公告」
     # 管理員可以把店家「隱藏」：學生端的列表、地圖、推薦都看不到（例如還在準備、或已歇業）
     is_hidden: bool = False
     # 舊的店家「每單分鐘」設定：已不再使用（等待時間改用品項製餐時間），保留欄位避免改舊資料庫
@@ -268,6 +276,19 @@ class StoreRead(SQLModel):
     rating: float | None = None
     rating_count: int | None = None
     ratings_as_of: str | None = None
+    # ---- 營業時間（伺服器用台灣時間算好；前端只負責顯示）----
+    # is_open 是店家的「臨時暫停」開關；open_now 才是「現在真的能點餐」（沒暫停 + 在營業時間內）
+    open_now: bool = True
+    closed_reason: str | None = None  # None = 營業中；"paused" 店家暫停接單；"hours" 不在營業時間
+    has_hours: bool = False  # 有沒有營業時間資料（沒有 = 不限制）
+    opening_hours: dict[str, list[list[str]]] | None = None  # 每週營業時間（mon..sun → [[開始, 結束], ...]）
+    today_ranges: list[list[str]] = []  # 今天的營業時間段；公休 = []
+    closes_at: datetime | None = None  # 營業中：這一段幾點打烊（UTC，前端轉成當地時間）
+    next_open_at: datetime | None = None  # 休息中：下次開門（UTC）
+    hours_verified: bool = False
+    hours_source: str = ""
+    hours_note: str = ""
+    server_now: datetime | None = None  # 伺服器現在的時間（可能是 demo 假時間），前端用它而不是手機時間
 
 
 class FeedbackStats(SQLModel):
@@ -476,6 +497,14 @@ class OrderStatusUpdate(SQLModel):
 
 class StoreOpenUpdate(SQLModel):
     is_open: bool
+
+
+class StoreHoursUpdate(SQLModel):
+    """店家設定自己的每週營業時間：{mon: [["11:00","14:00"],["17:00","20:00"]], ..., sun: []}。
+    少寫的星期當作公休；傳 null 表示清除（= 不限制點餐）。"""
+
+    opening_hours: dict[str, list[list[str]]] | None = None
+    hours_note: str | None = Field(default=None, max_length=100)
 
 
 # ===========================================================================

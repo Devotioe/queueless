@@ -31,9 +31,11 @@ from app.models import (
     OrderStatusUpdate,
     Store,
     StoreAdmin,
+    StoreHoursUpdate,
     StoreOpenUpdate,
     StoreReport,
 )
+from app.hours import dump_hours, validate_hours
 from app.phone import normalize_name, normalize_phone
 from app.reports import build_report
 from app.services import (
@@ -75,6 +77,37 @@ def set_store_open(store_id: int, data: StoreOpenUpdate, session: Session = Depe
     return store_to_admin(session, store)
 
 
+@router.put("/hours", response_model=StoreAdmin)
+def set_store_hours(
+    store_id: int,
+    data: StoreHoursUpdate,
+    session: Session = Depends(get_session),
+    account: Account = Depends(store_access),
+):
+    """店家設定自己的每週營業時間（管理員只能看，不能改）。傳 opening_hours=null 表示清除（= 不限制點餐）。
+    格式見 app/hours.py：每天可以有多段、公休 = 空陣列、結束比開始早 = 跨午夜。"""
+    if account.role != Role.store:
+        raise HTTPException(status_code=403, detail="營業時間只有店家自己能改（管理員只能查看）")
+    store = get_store_or_404(store_id, session)
+    if data.opening_hours is None:
+        store.opening_hours = None
+        store.hours_verified = False
+        store.hours_source = ""
+    else:
+        try:
+            store.opening_hours = dump_hours(validate_hours(data.opening_hours))
+        except ValueError as err:
+            raise HTTPException(status_code=422, detail=str(err)) from err
+        store.hours_verified = True  # 店家自己填的就是最準的
+        store.hours_source = "店家自行設定"
+    if data.hours_note is not None:
+        store.hours_note = data.hours_note.strip()
+    session.add(store)
+    session.commit()
+    session.refresh(store)
+    return store_to_admin(session, store)
+
+
 @router.get("/orders", response_model=list[OrderRead])
 def list_orders(
     store_id: int,
@@ -94,12 +127,23 @@ def list_orders(
 
 
 @router.post("/orders", response_model=OrderRead, status_code=201)
-def create_counter_order(store_id: int, data: CounterOrderCreate, session: Session = Depends(get_session)):
-    """櫃台點餐：店家幫現場客人點，回傳取餐號碼（跟線上訂單同一組號碼）。姓名和手機都選填，有填手機才集點。"""
+def create_counter_order(
+    store_id: int,
+    data: CounterOrderCreate,
+    session: Session = Depends(get_session),
+    account: Account = Depends(store_access),
+):
+    """櫃台點餐：店家幫現場客人點，回傳取餐號碼（跟線上訂單同一組號碼）。姓名和手機都選填，有填手機才集點。
+
+    營業規則：店家按了「暫停接單」就不能點（線上、櫃台都停）。店家本人（店家帳號）的櫃台點餐不受「營業時間」限制——
+    人已經在店裡、客人就站在櫃台，收不收由店家決定；管理員代點則照營業時間擋（409）。"""
     store = get_store_or_404(store_id, session)
     name = normalize_name(data.name, required=False)
     phone = normalize_phone(data.phone, required=False)
-    order = create_order(session, store, OrderSource.counter, name, phone, data.items)
+    order = create_order(
+        session, store, OrderSource.counter, name, phone, data.items,
+        enforce_hours=account.role != Role.store,
+    )
     return order_to_read(session, order)
 
 

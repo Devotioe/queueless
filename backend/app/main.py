@@ -22,6 +22,9 @@ from app.routers import admin, auth, preferences, store, student
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """伺服器啟動時先執行 yield 之前的程式（建立資料表），關閉時執行 yield 之後的程式。"""
+    from app import clock
+
+    clock.now()  # QUEUELESS_FAKE_NOW 格式不對就在啟動時直接報錯，不要等到第一個請求
     create_db_and_tables()
     yield
 

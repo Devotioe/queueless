@@ -51,6 +51,7 @@ from app.models import (
     MenuItem, Order, OrderFeedback, OrderItem, OrderSource, OrderStatus, PointEntry, Store, utc_now,
 )
 from app.services import BUSINESS_TZ, business_date
+from seed_hours import hours_fields
 from app.demo_accounts import (
     ADMIN_LOGIN, ADMIN_PASSWORD, DEMO_STUDENT_PASSWORD, STORE_PASSWORD, create_demo_accounts,
 )
@@ -604,6 +605,7 @@ def seed() -> None:
             queue = data.pop("queue")
             if store_rating := GOOGLE_RATINGS.get(data["name"]):
                 data["rating"], data["rating_count"], data["ratings_as_of"] = *store_rating, RATINGS_AS_OF
+            data.update(hours_fields(data["name"]))  # 每週營業時間（見 seed_hours.py）
             store = Store(**data)  # ** 把字典展開成關鍵字參數：Store(name=..., category=..., ...)
             # 透過 Relationship 直接把菜單掛在店家底下，commit 時會一起存進去
             store.menu_items = [

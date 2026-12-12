@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from sqlmodel import Session, select
 
+from app import clock
 from app.leaderboard import week_window
 from app.models import MenuItem, Order, OrderItem, OrderSource, OrderStatus, Store
 from app.services import BUSINESS_TZ, as_utc
@@ -72,7 +73,7 @@ def ensure_week_orders(engine, now: datetime | None = None) -> int:
     """本週還沒有榜單示範訂單就補上。回傳新增的訂單數。"""
     from seed import DEMO_STUDENT_PHONE, SAMPLE_CUSTOMERS
 
-    now = now or datetime.now(timezone.utc)
+    now = now or clock.now()
     start, _ = week_window(now)
     start_utc = start.astimezone(timezone.utc)
     added = 0

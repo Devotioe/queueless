@@ -72,6 +72,20 @@ def create_db_and_tables() -> None:
                 with engine.begin() as conn:
                     conn.execute(text(f"ALTER TABLE store ADD COLUMN {col} {sql_type}"))
 
+    # 營業時間：舊庫的 store 表補上 opening_hours / hours_verified / hours_source / hours_note（既有店家留空 = 不限制，
+    # 後端啟動時 seed_updates 會把範例店家的營業時間填進去；店家自己設定過的不會被蓋掉）
+    if "store" in inspector.get_table_names():
+        st_columns = {c["name"] for c in inspector.get_columns("store")}
+        for col, ddl in (
+            ("opening_hours", "TEXT"),
+            ("hours_verified", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("hours_source", "TEXT NOT NULL DEFAULT ''"),
+            ("hours_note", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if col not in st_columns:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE store ADD COLUMN {col} {ddl}"))
+
     # 政大 Google 登入：舊庫的 account 表補上 email / google_sub（各自 unique；SQLite 不能用 ALTER 直接加 UNIQUE，所以另建 unique index）
     if "account" in inspector.get_table_names():
         ac_columns = {c["name"] for c in inspector.get_columns("account")}

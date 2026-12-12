@@ -102,7 +102,7 @@ def list_stores(
         results = [s for s in results if s.category == category]
     if crowd or max_wait is not None or open_only:
         # 休息中的店不能點餐，不該出現在「人少 / 等待 ≤ N 分」的結果裡
-        results = [s for s in results if s.is_open]
+        results = [s for s in results if s.open_now]
     if crowd:
         results = [s for s in results if s.crowd_level == crowd]
     if max_wait is not None:
@@ -110,7 +110,7 @@ def list_stores(
 
     if sort == "wait":
         # 接單中的排前面，再依等待時間由短到長
-        results.sort(key=lambda s: (not s.is_open, s.estimated_wait_minutes, s.name))
+        results.sort(key=lambda s: (not s.open_now, s.estimated_wait_minutes, s.name))
     else:
         results.sort(key=lambda s: s.name)
     return results
@@ -193,7 +193,7 @@ def get_calling_board(store_id: int, session: Session = Depends(get_session)):
     return CallingBoard(
         store_id=store.id,
         store_name=store.name,
-        is_open=store.is_open,
+        is_open=info.open_now,  # 叫號螢幕的「休息中」：暫停接單或不在營業時間
         preparing_numbers=[o.pickup_number for o in active_orders(session, store.id)],
         ready_numbers=ready_numbers(session, store.id),
         estimated_wait_minutes=info.estimated_wait_minutes,

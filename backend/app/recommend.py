@@ -63,6 +63,7 @@ from datetime import datetime, timedelta
 
 from sqlmodel import Session, SQLModel, select
 
+from app import clock
 from app.models import MenuItem, Order, OrderItem, OrderStatus, Store, StoreRead, utc_now
 from app.preferences import (
     HISTORY_WEIGHT,
@@ -293,7 +294,7 @@ def recommend(
     row_limit: int = ROW_LIMIT,
 ) -> Recommendations:
     limit = row_limit  # 每一排最多幾家（AI 推薦要更大的候選池時會調大）
-    now_hour = hour if hour is not None else datetime.now(BUSINESS_TZ).hour
+    now_hour = hour if hour is not None else clock.local_now().hour
     meal = meal_of_hour(now_hour)
     origin = (lat, lng) if lat is not None and lng is not None else None
     ref = origin or NCCU_GATE
@@ -323,7 +324,7 @@ def recommend(
     filtered_out: list[str] = []
     if prefs:
         for s in list(stores.values()):
-            if not s.is_open:
+            if not s.open_now:
                 continue
             verdict, veg = diet_verdict(prefs.diet, store_words(s), [m.name for m in menus[s.id]])
             if veg:
@@ -337,7 +338,7 @@ def recommend(
         if cutoff is not None:
             near = [
                 s for s in stores.values()
-                if s.is_open and s.latitude is not None and s.longitude is not None
+                if s.open_now and s.latitude is not None and s.longitude is not None
                 and haversine_km(ref, (s.latitude, s.longitude)) <= cutoff
             ]
             if len(near) >= WALK_MIN_OPEN_STORES:  # 剩太少家就不過濾距離
@@ -396,7 +397,7 @@ def recommend(
     def make(s: StoreRead, score: float, code: str, **params: str | int | float) -> RecItem:
         return RecItem(store=s, distance_m=round(km(s) * 1000), score=round(score, 3), reason=Reason(code=code, params=params), badges=badges(s))
 
-    open_stores = [s for s in stores.values() if s.is_open]
+    open_stores = [s for s in stores.values() if s.open_now]
     rows: list[RecRow] = []
 
     # ---- 第 1 排：現在不用等 ----
@@ -445,7 +446,7 @@ def recommend(
         best: dict[int, RecItem] = {}
         for L in liked:
             weight = profile.store_counts[L.id] / top_count
-            busy = L.is_open and L.estimated_wait_minutes >= BUSY_MIN
+            busy = L.open_now and L.estimated_wait_minutes >= BUSY_MIN
             for s in open_stores:
                 if s.id == L.id:
                     continue
@@ -462,7 +463,7 @@ def recommend(
                 shared = shared_item or max(store_keywords(L) & store_keywords(s), key=len, default=L.category)
                 if swap:
                     item = make(s, score, "similar_swap", liked=L.name, liked_wait=L.estimated_wait_minutes, shared=shared, wait=s.estimated_wait_minutes)
-                elif not L.is_open:
+                elif not L.open_now:
                     item = make(s, score, "similar_closed", liked=L.name, shared=shared, wait=s.estimated_wait_minutes)
                 else:
                     item = make(s, score, "similar", liked=L.name, shared=shared, wait=s.estimated_wait_minutes)

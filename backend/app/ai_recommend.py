@@ -284,11 +284,11 @@ def build_candidates(
             if s.id in best or s.name in hidden:
                 continue
             read = store_to_read(session, s)
-            if not read.is_open and not include_closed:
+            if not read.open_now and not include_closed:
                 continue
             km = haversine_km(ref, (read.latitude, read.longitude)) if read.latitude is not None and read.longitude is not None else 9.9
             out.append(Candidate(store=read, distance_m=round(km * 1000), score=0.0))
-    out = [c for c in out if c.store.is_open or include_closed]
+    out = [c for c in out if c.store.open_now or include_closed]
     if not wide:
         out = out[:limit]
 
@@ -319,7 +319,7 @@ def add_missing_stores(session: Session, pool: list[Candidate], ref: tuple[float
         if s.id in have:
             continue
         read = store_to_read(session, s)
-        if not read.is_open and not include_closed:
+        if not read.open_now and not include_closed:
             continue
         km = haversine_km(ref, (read.latitude, read.longitude)) if read.latitude is not None and read.longitude is not None else 9.9
         added.append(Candidate(store=read, distance_m=round(km * 1000), score=0.0))
@@ -411,8 +411,8 @@ def select_query_candidates(pool: list[Candidate], limit: int) -> list[Candidate
     """自由文字的候選名單：符合需求的店（含休息中的）一定放進去，其餘照原本順序補到 limit 家營業中的店。"""
     matched = [c for c in pool if c.matches_query]
     ids = {c.store.id for c in matched}
-    rest = [c for c in pool if c.store.id not in ids and c.store.is_open]
-    room = max(0, limit - sum(1 for c in matched if c.store.is_open))
+    rest = [c for c in pool if c.store.id not in ids and c.store.open_now]
+    room = max(0, limit - sum(1 for c in matched if c.store.open_now))
     chosen = matched + rest[:room]
     order = {c.store.id: i for i, c in enumerate(pool)}
     return sorted(chosen, key=lambda c: (not c.matches_query, order[c.store.id]))
@@ -432,7 +432,7 @@ def candidate_json(c: Candidate) -> dict:
         "min_price": c.min_price,
         "menu": c.menu,
     }
-    if not s.is_open:
+    if not s.open_now:
         d["is_open"] = False  # 休息中（只有符合學生需求的休息中店家才會被放進來）
     if c.matches_query:
         d["matches_query"] = True
@@ -623,7 +623,7 @@ NO_QUEUE_WORDS = ("不要排隊", "不用排隊", "不想排隊", "不排隊", "
 def heuristic_filter(query: str, cands: list[Candidate]) -> list[Candidate]:
     """規則式 fallback 的自由文字篩選。關鍵字比對和 AI 用同一套（mark_query_matches）：
     有符合需求的營業中店家時，只從這些店裡挑，等待短的在前；沒有符合的才用價格 / 排隊條件篩選。"""
-    pool = [c for c in cands if c.store.is_open]
+    pool = [c for c in cands if c.store.open_now]
     hits = [c for c in pool if c.matches_query]
     if hits:
         return sorted(hits, key=lambda c: (c.store.estimated_wait_minutes, -c.score))
@@ -639,7 +639,7 @@ def heuristic_filter(query: str, cands: list[Candidate]) -> list[Candidate]:
 
 
 def fallback_picks(cands: list[Candidate], query: str | None, n: int = PICKS) -> list[AiPick]:
-    pool = heuristic_filter(query, cands) if query else [c for c in cands if c.store.is_open]
+    pool = heuristic_filter(query, cands) if query else [c for c in cands if c.store.open_now]
     return [
         AiPick(store=c.store, distance_m=c.distance_m, badges=c.badges, reason=c.reason)
         for c in pool[:n]
@@ -648,7 +648,7 @@ def fallback_picks(cands: list[Candidate], query: str | None, n: int = PICKS) ->
 
 def best_match(cands: list[Candidate]) -> Candidate | None:
     """符合需求的營業中店家裡，等待最短的那家（同分看規則分數、距離）。"""
-    hits = [c for c in cands if c.matches_query and c.store.is_open]
+    hits = [c for c in cands if c.matches_query and c.store.open_now]
     if not hits:
         return None
     return sorted(hits, key=lambda c: (c.store.estimated_wait_minutes, -c.score, c.distance_m))[0]
@@ -665,8 +665,8 @@ def match_reason(c: Candidate, lang: str) -> str:
 
 
 def closed_match_note(cands: list[Candidate], lang: str) -> str | None:
-    closed = [c for c in cands if c.matches_query and not c.store.is_open]
-    if not closed or any(c.matches_query and c.store.is_open for c in cands):
+    closed = [c for c in cands if c.matches_query and not c.store.open_now]
+    if not closed or any(c.matches_query and c.store.open_now for c in cands):
         return None
     names = "、".join(c.store.name for c in closed[:2])
     return f"{names} matches, but it is closed right now." if lang == "en" else f"{names}有你想吃的，不過現在休息中，先看看下面幾家。"
@@ -713,7 +713,7 @@ def ai_recommend(
     terms: list[str] = []
     if wide:
         # 自由文字：先看所有店（包含被偏好過濾掉的、休息中的），找出學生點名的店，確保它們在候選名單裡
-        eligible = {c.store.id for c in pool if c.store.is_open}  # 原本就在候選池裡的營業中店家
+        eligible = {c.store.id for c in pool if c.store.open_now}  # 原本就在候選池裡的營業中店家
         add_missing_stores(session, pool, ref, include_closed=True)
         terms = mark_query_matches(query, pool)
         # 補回來的店只有「符合學生點名的東西」才留下；其他被偏好過濾掉的店仍然不放進來
@@ -721,8 +721,8 @@ def ai_recommend(
         cands = select_query_candidates(pool, limit)
     else:
         cands = pool
-    matched_open = [c.store.id for c in cands if c.matches_query and c.store.is_open]
-    matched_closed = [c.store.id for c in cands if c.matches_query and not c.store.is_open]
+    matched_open = [c.store.id for c in cands if c.matches_query and c.store.open_now]
+    matched_closed = [c.store.id for c in cands if c.matches_query and not c.store.open_now]
 
     def result(**kw) -> AiRecommendations:
         return AiRecommendations(query=query, meal=data.meal, hour=data.hour, reference=data.reference, **kw)
@@ -740,7 +740,7 @@ def ai_recommend(
         return fallback("no_key")
 
     by_id = {c.store.id: c for c in cands}
-    open_ids = {c.store.id for c in cands if c.store.is_open}
+    open_ids = {c.store.id for c in cands if c.store.open_now}
     user_id = account.id if account is not None and account.role == Role.student else client_key
     loc = f"{round(ref[0], 3)},{round(ref[1], 3)}" if data.reference == "user" else "gate"
     ck = hashlib.sha256(

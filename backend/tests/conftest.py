@@ -18,6 +18,10 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ["QUEUELESS_AI"] = "off"
 os.environ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com"
 os.environ.pop("GOOGLE_ALLOWED_DOMAINS", None)
+# 假裝現在是「週三 12:10（台灣時間）」並停住：所有範例店家都在營業，測試結果不會因為你什麼時候跑而不同。
+# 要測營業時間的測試用 tests/test_store_hours.py 裡的 at(...) 換成別的時間。
+os.environ["QUEUELESS_FAKE_NOW"] = "2026-12-16 12:10"
+os.environ["QUEUELESS_FAKE_FREEZE"] = "1"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

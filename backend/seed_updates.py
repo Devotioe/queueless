@@ -5,11 +5,14 @@ seed_updates.py —— 讓 --keep-data 的舊資料庫也拿到後來新增的�
   1. 範例店家（seed.SAMPLE_STORES）裡，資料庫還沒有「同名」店家的，就補上這家店、菜單和今天的示範佇列訂單，
      並建立它的店家帳號 store<id>。已經存在的店家完全不動（店家 / 管理員改過的資料不會被蓋掉）。
   2. 店家還沒有 rating 的，填入 seed.GOOGLE_RATINGS 的星等快照。
-  3. 順便修正少數舊資料：學姊廚房的位置說明（舊 seed 寫「藝文中心 4 樓」，現在是「藝文中心 水岸電梯旁」）。
+  3. 還沒有營業時間資料的範例店家，填入 seed_hours.STORE_HOURS（店家自己改過的不動）。
+  4. 順便修正少數舊資料：學姊廚房的位置說明（舊 seed 寫「藝文中心 4 樓」，現在是「藝文中心 水岸電梯旁」）。
 資料表欄位由 app/database.py 補上。
 """
 
 from sqlmodel import Session, select
+
+import seed_hours
 
 from app.models import Account, MenuItem, OrderStatus, PointEntry, Role, Store, utc_now
 
@@ -34,6 +37,7 @@ def apply_seed_updates(engine) -> None:
             queue = data.pop("queue")
             if store_rating := seed.GOOGLE_RATINGS.get(data["name"]):
                 data["rating"], data["rating_count"], data["ratings_as_of"] = *store_rating, seed.RATINGS_AS_OF
+            data.update(seed.hours_fields(data["name"]))
             store = Store(**data)
             store.menu_items = [
                 MenuItem(name=n, price=p, unit_cost=seed.demo_cost(store.name, n, p),
@@ -67,6 +71,16 @@ def apply_seed_updates(engine) -> None:
                 session.add(store)
                 rated += 1
 
+        # 4. 還沒有營業時間資料的範例店家，填入 seed_hours.py 的研究結果（店家自己設定過的不會被蓋掉）
+        hours_filled = 0
+        for name in seed_hours.STORE_HOURS:
+            store = by_name.get(name)
+            if store is not None and not store.opening_hours and not store.hours_source:
+                for key, value in seed.hours_fields(name).items():
+                    setattr(store, key, value)
+                session.add(store)
+                hours_filled += 1
+
         sister = by_name.get("學姊廚房")
         if sister is not None and sister.building == "藝文中心 4 樓":
             sister.building = "藝文中心 水岸電梯旁"
@@ -76,6 +90,8 @@ def apply_seed_updates(engine) -> None:
         print(f"已補上 {len(added)} 家新的範例店家：{'、'.join(added)}")
     if rated:
         print(f"已填入 {rated} 家店的 Google 星等快照")
+    if hours_filled:
+        print(f"已填入 {hours_filled} 家店的營業時間")
 
 
 def _points_per_order() -> int:

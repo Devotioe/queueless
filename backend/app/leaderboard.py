@@ -20,6 +20,7 @@ from typing import Literal
 
 from sqlmodel import Session, select
 
+from app import clock
 from app.models import MenuItem, Order, OrderItem, OrderStatus, Store
 from app.services import BUSINESS_TZ, as_utc
 
@@ -36,7 +37,7 @@ COUNTED_STATUSES = (OrderStatus.ready, OrderStatus.picked_up)
 
 def week_window(now: datetime | None = None) -> tuple[datetime, datetime]:
     """回傳 (本週開始, 本週結束)，都是台灣時間、週一 12:00。"""
-    local = (now or datetime.now(timezone.utc)).astimezone(BUSINESS_TZ)
+    local = (now or clock.now()).astimezone(BUSINESS_TZ)
     monday = (local - timedelta(days=local.weekday())).replace(hour=WEEK_RESET_HOUR, minute=0, second=0, microsecond=0)
     if local < monday:  # 週一 12:00 之前 → 還是上一週
         monday -= timedelta(days=7)
