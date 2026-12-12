@@ -96,6 +96,10 @@ class Store(SQLModel, table=True):
     is_hidden: bool = False
     # 舊的店家「每單分鐘」設定：已不再使用（等待時間改用品項製餐時間），保留欄位避免改舊資料庫
     avg_prep_minutes: int = 3
+    # Google 地圖星等快照（種子資料寫入，見 seed.py GOOGLE_RATINGS）。None = 沒有資料，學生端不顯示
+    rating: float | None = None  # 1～5，小數 1 位
+    rating_count: int | None = None  # 評論數
+    ratings_as_of: str | None = None  # 快照日期，例如 "2026-12-12"
 
     # Relationship 不是真的欄位，是讓我們可以寫 store.menu_items 直接拿到這家店的菜單
     menu_items: list["MenuItem"] = Relationship(back_populates="store")
@@ -256,6 +260,10 @@ class StoreRead(SQLModel):
     actual_avg_wait_minutes: int
     crowd_level: CrowdLevel
     active_order_count: int  # 還沒做好的訂單（已下單 + 製作中），線上 + 櫃台
+    # Google 地圖星等快照（不是即時資料）；None = 沒有資料
+    rating: float | None = None
+    rating_count: int | None = None
+    ratings_as_of: str | None = None
 
 
 class FeedbackStats(SQLModel):

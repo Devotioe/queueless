@@ -24,6 +24,9 @@ export interface Store {
   crowd_level: CrowdLevel
   active_order_count: number // 還沒做好的訂單（線上 + 櫃台）
   actual_avg_wait_minutes: number // 過去實際平均：同樣加總，但用品項近 30 天實際平均
+  rating: number | null // Google 地圖星等快照（1～5）；null = 沒有資料
+  rating_count: number | null // Google 地圖評論數
+  ratings_as_of: string | null // 星等快照日期
 }
 
 export interface StoreDetail extends Store {

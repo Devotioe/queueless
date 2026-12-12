@@ -14,6 +14,7 @@ import { useTheme } from './theme'
 import { loadBasemapStyle } from './mapStyle'
 // Vite 打包後 MapLibre 找不到自己的 worker 檔，所以明確指定 worker 的網址（連同 worker 裡 import 的共用程式一起打包）
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import { ratingText } from './RatingBadge'
 
 maplibregl.setWorkerUrl(workerUrl)
 
@@ -337,12 +338,16 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
                 s.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMinutes', { n: s.estimated_wait_minutes }),
               )}</span>`
           const crowd = s.is_open ? `・${escapeHtml(t(`crowd.${s.crowd_level}`))}` : ''
+          const rating = ratingText(s)
+          const ratingHtml = rating
+            ? ` <span class="rating-badge" title="${escapeHtml(t('ratingTitle', { date: s.ratings_as_of ?? '' }))}">${escapeHtml(rating)}</span>`
+            : ''
           return `<div class="map-popup-store">
             <div class="map-popup-row">
               <span class="name-line"><i class="dot dot-${st}"></i><strong>${escapeHtml(s.name)}</strong></span>
               ${wait}
             </div>
-            <div class="muted small map-popup-sub">📍 ${escapeHtml(s.building)}${crowd}</div>
+            <div class="muted small map-popup-sub">📍 ${escapeHtml(s.building)}${crowd}${ratingHtml}</div>
             <button type="button" class="map-popup-btn" data-store-id="${s.id}">${escapeHtml(t('mapOrder'))} →</button>
           </div>`
         })

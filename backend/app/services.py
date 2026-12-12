@@ -214,6 +214,9 @@ def store_to_read(session: Session, store: Store) -> StoreRead:
         actual_avg_wait_minutes=actual,
         crowd_level=crowd_level(system),
         active_order_count=len(orders),
+        rating=store.rating,
+        rating_count=store.rating_count,
+        ratings_as_of=store.ratings_as_of,
     )
 
 

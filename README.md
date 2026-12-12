@@ -52,7 +52,7 @@ queueless/
 │   │       ├── student.py Student-side API (browsing is public; ordering/points need a student login)
 │   │       ├── store.py   Store-side API (counter, board, item settings, reports) — login + own shop only
 │   │       └── admin.py   /admin: overview, shop management, account management — admin only
-│   ├── seed.py            Sample data (19 real NCCU-area shops, with demo menus/orders, costs and item prep times)
+│   ├── seed.py            Sample data (33 real NCCU-area shops, incl. 2 in Dah Hsian Library; Google Maps rating snapshot, with demo menus/orders, costs and item prep times)
 │   └── requirements.txt   Python dependencies
 ├── web-student/      Student web app: React + TypeScript + Vite (mobile first)  → port 5760
 ├── web-store/        Store web app: React + TypeScript + Vite (tablet/desktop)  → port 5761
@@ -280,7 +280,7 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 | POST | `/auth/logout` | Revokes the current token |
 | GET | `/auth/me` | Current account |
 | POST | `/auth/password` | Change password `{old_password, new_password}` (other sessions are logged out) |
-| GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | Store list (search, filter, sort by wait) |
+| GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | Store list (search, filter, sort by wait) | Each store includes `rating`, `rating_count`, `ratings_as_of` (Google Maps snapshot, null if unknown).
 | GET | `/categories` | All categories |
 | GET / PUT / DELETE | `/preferences` | 🎓 Own taste preferences `{categories[], budget: under80\|80_120\|120_180\|over180, walk_minutes: 5\|10\|15, diet[]: no_spicy\|vegetarian\|no_beef\|no_seafood}`; GET returns `is_set`, PUT replaces everything (all fields optional), DELETE clears |
 | GET | `/recommendations?lat=&lng=` | 🔓 For-you rows (personalised from the logged-in student's history and taste preferences; cold start when logged out) (no wait / like what you eat / try new, or popular on cold start) with a reason for each shop. `lat`/`lng` optional (default: NCCU main gate); `hour=0-23` pretends it is that hour (demo/testing) |
@@ -325,3 +325,10 @@ Testing on a phone (same Wi-Fi): run `python demo.py --lan` and open the URLs it
 - [x] Map (the backend already stores each stall's `latitude` / `longitude`) — student app Map tab, Leaflet + OpenFreeMap vector basemap (MapLibre GL)
 - [ ] Replace polling with WebSocket or push notifications to announce ready orders
 - [ ] Cancel / refund an order; mark menu items sold out from the store app
+
+## Google Maps ratings
+
+Store list cards, map popups and the store page show a small badge like ⭐ 4.5 (1119). The numbers are a **snapshot of Google Maps ratings taken on 2026-12-12** and stored in the seed (rating, rating_count, ratings_as_of); they are not live. Live ratings would need a Google Places API key (with billing). Shops whose rating could not be found have null and show no badge. The rule-based recommender uses the rating as a light quality signal: score × (1 + 0.05 × (rating − 4)), at most ±5%; stores without a rating are unchanged.
+
+With --keep-data, on startup the backend adds the rating columns, inserts any sample shops from seed.py that the database doesn't have yet (same name), fills missing ratings, and creates their store accounts (backend/seed_updates.py).
+

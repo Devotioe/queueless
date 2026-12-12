@@ -531,3 +531,17 @@ h3 { margin: 0 0 8px; font-size: 1rem; }
 .ai-skel-line.w60 { width: 60%; } .ai-skel-line.w90 { width: 90%; } .ai-skel-line.w40 { width: 40%; }
 @keyframes ai-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .ai-skel-line { animation: none; } }
+
+/* Google 地圖星等小徽章 */
+.rating-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #f5b400 18%, transparent);
+  color: var(--fg);
+  vertical-align: middle;
+}
+[data-theme="dark"] .rating-badge { background: color-mix(in srgb, #f5b400 26%, transparent); }

@@ -52,7 +52,7 @@ queueless/
 │   │       ├── student.py 學生端 API（瀏覽公開；點餐 / 點數要學生登入）
 │   │       ├── store.py   店家端 API（櫃台、看板、品項設定、報表）—— 要登入，只能管自己的店
 │   │       └── admin.py   /admin：總覽、店家管理、帳號管理 —— 只有管理員
-│   ├── seed.py            放範例資料（19 家政大周邊真實店名，含示範菜單、訂單、成本與品項製餐時間）
+│   ├── seed.py            放範例資料（33 家政大周邊真實店名，含達賢圖書館 2 家；附 Google 地圖星等快照，含示範菜單、訂單、成本與品項製餐時間）
 │   └── requirements.txt   Python 套件清單
 ├── web-student/      學生端網頁：React + TypeScript + Vite（手機優先）  → port 5760
 ├── web-store/        店家端網頁：React + TypeScript + Vite（平板/電腦） → port 5761
@@ -280,7 +280,7 @@ npm run build       # 打包成正式版（輸出到 dist/）
 | POST | `/auth/logout` | 讓目前的 token 失效 |
 | GET | `/auth/me` | 目前登入的帳號 |
 | POST | `/auth/password` | 改密碼 `{old_password, new_password}`（其他裝置會被登出） |
-| GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | 店家列表（搜尋、篩選、依等待排序） |
+| GET | `/stores?q=&category=&crowd=&max_wait=&sort=wait` | 店家列表（搜尋、篩選、依等待排序） | 每家店附 `rating`、`rating_count`、`ratings_as_of`（Google 地圖星等快照，查不到為 null）。
 | GET | `/categories` | 所有類別 |
 | GET / PUT / DELETE | `/preferences` | 🎓 自己的口味偏好 `{categories[], budget: under80\|80_120\|120_180\|over180, walk_minutes: 5\|10\|15, diet[]: no_spicy\|vegetarian\|no_beef\|no_seafood}`；GET 會回 `is_set`，PUT 整份覆蓋（欄位都選填），DELETE 清除 |
 | GET | `/recommendations?lat=&lng=` | 🔓 為你推薦（有登入學生就用他的點餐紀錄和口味偏好，沒登入走冷啟動）（現在不用等 / 跟你常吃的很像 / 換換口味；沒有紀錄就是大家常點），每家附一句理由。`lat`/`lng` 選填（預設政大正門）；`hour=0-23` 假裝現在是幾點（demo / 測試用） |
@@ -325,3 +325,10 @@ npm run build       # 打包成正式版（輸出到 dist/）
 - [x] 地圖（後端已經存了每家店的經緯度 `latitude` / `longitude`）——學生端「地圖」分頁，Leaflet + OpenFreeMap 向量底圖（MapLibre GL）
 - [ ] 用 WebSocket 或推播取代 polling，餐點做好主動通知
 - [ ] 取消 / 退款訂單；店家端標記餐點賣完
+
+## Google 地圖星等
+
+學生端的店家列表卡片、地圖 popup 和店家頁會顯示小徽章，例如「⭐ 4.5 (1119)」。這些數字是 **2026-12-12 從 Google 地圖店家資料取得的快照**，存在種子資料裡（rating、rating_count、ratings_as_of），不會自動更新；要即時星等需要 Google Places API key（要綁定帳單）。查不到星等的店是 null，不顯示徽章。規則式推薦把星等當作輕微的品質參考：分數 × (1 + 0.05 × (星等 − 4))，最多 ±5%；沒有星等的店不調整。
+
+用 --keep-data 時：後端啟動會補上星等欄位，並把 seed.py 裡資料庫還沒有（同名）的範例店家補進去（含菜單、示範訂單、店家帳號 store<id>），也會填入還沒有的星等（backend/seed_updates.py）。
+

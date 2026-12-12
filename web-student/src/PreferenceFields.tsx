@@ -19,6 +19,7 @@ export const EMPTY_PREFS: Preferences = { categories: [], budget: null, walk_min
 const CATEGORY_EMOJI: Record<string, string> = {
   便當: '🍱', 麵: '🍜', 簡餐: '🍽️', 早午餐: '🥞', 飲料: '🧋', 水餃: '🥟', 炸物: '🍗',
   小吃: '🌶️', 韓式: '🍲', 火鍋: '♨️', 燒臘: '🦆', 日式: '🍣',
+  速食: '🍔', 甜點: '🍰', 素食: '🥬', 拉麵: '🍜', 披薩: '🍕', 咖啡: '☕',
 }
 const DIET_EMOJI: Record<DietKey, string> = { no_spicy: '🌶️', vegetarian: '🥬', no_beef: '🐮', no_seafood: '🦐' }
 

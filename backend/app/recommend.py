@@ -48,6 +48,8 @@ recommend.py —— 「為你推薦」：規則式加權打分（這支程式本
   新的一排【符合你的喜好】（有選類別才有）：只看你喜歡的類別、等待 ≤ 25 分鐘，
          分數 = 0.35·wait + 0.25·dist + 0.15·time + 0.25·pop（再套預算微調）。
 
+Google 星等  有星等的店，每一排的分數 × (1 + 0.05 × (星等 − 4))，最多 ±5%，只是輕微的品質參考；沒有星等的店不調整。
+
 每家店可能帶小標籤 badges：fav_category（你喜歡的類別）、in_budget（在你的預算內，菜單中位價 ≤ 預算上限）、
 walkable（在你願意走的距離內）、veg_option（有素食品項）。沒填偏好的人完全不受影響。
 
@@ -88,6 +90,7 @@ NEW_TASTE_MAX_WAIT = 15
 POPULAR_MAX_WAIT = 15
 PREF_MAX_WAIT = 25  # 「符合你的喜好」排：等超過 25 分鐘的先不推（可以和第 1 排重複，符合偏好又不用等的店兩排都會出現）
 ROW_LIMIT = 5
+RATING_WEIGHT = 0.05  # Google 星等最多 ±5% 的輕微分數調整
 
 # 早午餐 / 宵夜 / 飲料 的判斷用字（比對類別、標籤、店名）
 BREAKFAST_WORDS = ("早午餐", "早餐", "蛋餅", "吐司", "漢堡")
@@ -353,6 +356,9 @@ def recommend(
             score = (1 - PRICE_WEIGHT) * score + PRICE_WEIGHT * budget_fit(mid_price.get(s.id), prefs.budget)
         if s.id in partial:
             score *= PARTIAL_PENALTY
+        # Google 星等（輕微加分）：分數 × (1 + 0.05 × (星等 − 4) / 1)，4.0 星不變，5.0 星 ×1.05，3.0 星 ×0.95；沒有星等不調整
+        if s.rating is not None:
+            score *= 1 + RATING_WEIGHT * max(-1.0, min(1.0, s.rating - 4.0))
         return score
 
     def badges(s: StoreRead) -> list[str]:

@@ -64,10 +64,23 @@ def create_db_and_tables() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE orderfeedback ADD COLUMN skipped BOOLEAN NOT NULL DEFAULT 0"))
 
+    # Google 地圖星等快照：舊庫的 store 表補上 rating / rating_count / ratings_as_of（預設空）
+    if "store" in inspector.get_table_names():
+        st_columns = {c["name"] for c in inspector.get_columns("store")}
+        for col, sql_type in (("rating", "REAL"), ("rating_count", "INTEGER"), ("ratings_as_of", "TEXT")):
+            if col not in st_columns:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE store ADD COLUMN {col} {sql_type}"))
+
     # 帳號資料表是新的：舊資料庫（--keep-data）升級後還沒有任何帳號，就補上 demo 帳號，才登得進去
     from app.demo_accounts import ensure_demo_accounts
 
     ensure_demo_accounts(engine)
+
+    # 舊資料庫（--keep-data）不會重跑 seed：補上後來新增的範例店家，並填入還沒有的 Google 星等快照
+    from seed_updates import apply_seed_updates
+
+    apply_seed_updates(engine)
 
 
 def get_session() -> Generator[Session, None, None]:

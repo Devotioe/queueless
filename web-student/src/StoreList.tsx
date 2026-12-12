@@ -1,3 +1,4 @@
+import RatingBadge from './RatingBadge'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { getCategories, getStores, type CrowdLevel, type Store } from './api'
 import { useI18n } from './i18n'
@@ -100,6 +101,7 @@ export default function StoreList({ view: homeView, onSelectStore }: Props) {
               <span className={`dot dot-${store.is_open ? store.crowd_level : 'closed'}`} />
               <strong>{store.name}</strong>
               <span className="tag">{store.category}</span>
+              <RatingBadge store={store} />
             </div>
             {store.is_open ? (
               <span className={`wait wait-${store.crowd_level}`}>

@@ -1,3 +1,4 @@
+import RatingBadge from './RatingBadge'
 import { useCallback, useEffect, useState } from 'react'
 import OrderSection from './OrderSection'
 import { formatNumber, getStore, type Order, type StoreDetail } from './api'
@@ -44,6 +45,7 @@ export default function StoreDetailPage({ storeId, onBack, onOrdered }: Props) {
             📍 {store.building}・{store.category}
             {store.tags.length > 0 && `・${store.tags.join('、')}`}
           </p>
+          <RatingBadge store={store} />
 
           <div className={`card status-card status-${store.is_open ? store.crowd_level : 'closed'}`}>
             {store.is_open ? (
