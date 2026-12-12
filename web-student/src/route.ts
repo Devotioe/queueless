@@ -1,6 +1,7 @@
 // route.ts —— 很小的「網址 hash 路由」（沒有用 react-router）。
 // 網址 hash 就是畫面：
-//   #list  #map  #foryou  #me                 底部四個分頁（空白 hash = #list）
+//   #home  #list  #map  #foryou  #me          底部五個分頁（空白 hash = #home 首頁）
+//   #home/top10?kind=food|drink               首頁的完整 Top 10 榜單
 //   #me/account  #me/points  #me/orders  #me/preferences   「我的」底下的子頁
 //   #onboarding?next=me                        註冊成功後的口味小問卷（可略過），結束後回到 next
 //   #login?next=store/6                        登入 / 註冊，成功後回到 next
@@ -9,11 +10,14 @@
 // 這樣重新整理、貼連結、瀏覽器的上一頁都會回到正確的畫面。
 import { useEffect, useState } from 'react'
 
-export type Tab = 'list' | 'map' | 'foryou' | 'me'
-export const TABS: Tab[] = ['list', 'map', 'foryou', 'me']
+export type Tab = 'home' | 'list' | 'map' | 'foryou' | 'me'
+export const TABS: Tab[] = ['home', 'list', 'map', 'foryou', 'me']
+
+export type BoardKind = 'food' | 'drink'
 
 export type Route =
   | { name: 'tab'; tab: Tab }
+  | { name: 'top10'; kind: BoardKind }
   | { name: 'account' }
   | { name: 'login'; next: string; mode: 'login' | 'register' }
   | { name: 'points' }
@@ -42,6 +46,10 @@ export function parseHash(hash: string): Route {
     const next = new URLSearchParams(query).get('next') ?? 'me'
     return { name: 'onboarding', next: next.replace(/^#/, '') }
   }
+  if (head === 'home' && rest === 'top10') {
+    const kind = new URLSearchParams(query).get('kind')
+    return { name: 'top10', kind: kind === 'drink' ? 'drink' : 'food' }
+  }
   if (head === 'me') {
     if (rest === 'account') return { name: 'account' }
     if (rest === 'points') return { name: 'points' }
@@ -50,11 +58,12 @@ export function parseHash(hash: string): Route {
     return { name: 'tab', tab: 'me' }
   }
   if (isTab(head)) return { name: 'tab', tab: head }
-  return { name: 'tab', tab: 'list' }
+  return { name: 'tab', tab: 'home' }
 }
 
 export const hrefs = {
   tab: (tab: Tab) => `#${tab}`,
+  top10: (kind: BoardKind = 'food') => `#home/top10?kind=${kind}`,
   account: '#me/account',
   // 登入 / 註冊；next = 成功後要回去的畫面（不含 #）
   login: (next = 'me', mode: 'login' | 'register' = 'login') => `#${mode}?next=${encodeURIComponent(next)}`,
@@ -71,6 +80,8 @@ export function tabOf(route: Route): Tab {
   switch (route.name) {
     case 'tab':
       return route.tab
+    case 'top10':
+      return 'home'
     case 'store':
       return route.from
     case 'order':

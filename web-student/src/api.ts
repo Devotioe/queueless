@@ -334,3 +334,29 @@ export const apiMe = () => request<Account>('/auth/me')
 export const apiLogout = () => request<null>('/auth/logout', { method: 'POST' })
 export const apiChangePassword = (oldPassword: string, newPassword: string) =>
   request<null>('/auth/password', { method: 'POST', body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }) })
+
+// ---- 首頁：本週人氣榜 ----
+export type BoardKind = 'food' | 'drink'
+export interface LeaderboardEntry {
+  rank: number
+  menu_item_id: number
+  item_name: string
+  store_id: number
+  store_name: string
+  store_category: string
+  servings: number // 本週份數（已做好 / 已取餐訂單的 quantity 加總）
+  order_count: number
+}
+export interface Leaderboard {
+  kind: BoardKind
+  week_start: string
+  week_end: string
+  next_reset_at: string
+  total_servings: number // 這一類（食物 / 飲料）本週份數
+  total_servings_all: number
+  total_orders: number
+  distinct_students: number
+  entries: LeaderboardEntry[]
+}
+export const getLeaderboard = (kind: BoardKind, limit = 10) =>
+  request<Leaderboard>(`/leaderboard?kind=${kind}&limit=${limit}`)

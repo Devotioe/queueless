@@ -8,10 +8,17 @@ interface Props {
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
-// 四個線條風格的 SVG 圖示（24×24）。AI 推薦用自己畫的四角星芒，不是 Google Gemini 的商標。
+// 五個線條風格的 SVG 圖示（24×24）。AI 推薦用自己畫的四角星芒，不是 Google Gemini 的商標。
 export function TabIcon({ tab }: { tab: Tab }) {
   return (
     <svg className="tab-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false" {...stroke}>
+      {tab === 'home' && (
+        <>
+          <path d="M4 10.6 12 4l8 6.6" />
+          <path d="M6 9.4V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.4" />
+          <path d="M10 20v-5.2h4V20" />
+        </>
+      )}
       {tab === 'list' && (
         <>
           <path d="M9 6.5h11M9 12h11M9 17.5h11" />
@@ -42,14 +49,14 @@ export function TabIcon({ tab }: { tab: Tab }) {
   )
 }
 
-const LABEL = { list: 'tabList', map: 'tabMap', foryou: 'tabForYou', me: 'tabMe' } as const
+const LABEL = { home: 'tabHome', list: 'tabList', map: 'tabMap', foryou: 'tabForYou', me: 'tabMe' } as const
 
-// 固定在畫面底部的四個分頁；底下留 safe-area，iPhone 的 Home 橫條不會壓到。
+// 固定在畫面底部的五個分頁；底下留 safe-area，iPhone 的 Home 橫條不會壓到。
 export default function TabBar({ active, activeOrderCount }: Props) {
   const { t } = useI18n()
   return (
     <nav className="tabbar" aria-label={t('tabsLabel')}>
-      {(['list', 'map', 'foryou', 'me'] as Tab[]).map((tab) => (
+      {(['home', 'list', 'map', 'foryou', 'me'] as Tab[]).map((tab) => (
         <button
           key={tab}
           type="button"

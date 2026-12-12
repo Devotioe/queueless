@@ -14,11 +14,12 @@ import OnboardingPage from './OnboardingPage'
 import PreferencesPage from './PreferencesPage'
 import ActiveOrders from './ActiveOrders'
 import TabBar from './TabBar'
+import HomePage, { Top10Page } from './HomePage'
 import { hrefs, navigate, tabOf, useRoute } from './route'
 import { getMyOrders, normalizePhone, type Order, type OrderStatus } from './api'
 import { useI18n } from './i18n'
 
-// 畫面由網址 hash 決定（見 route.ts）：底部四個分頁 列表 / 地圖 / AI 推薦 / 我的，
+// 畫面由網址 hash 決定（見 route.ts）：底部五個分頁 首頁 / 列表 / 地圖 / AI 推薦 / 我的，
 // 加上店家頁、訂單頁，以及「我的」底下的帳號 / 點數 / 訂單。
 // 為了保持簡單，沒有用 react-router。
 
@@ -123,7 +124,7 @@ export default function App() {
   return (
     <div className={`app${showTabBar ? ' has-tabbar' : ''}`}>
       <header className="topbar">
-        <button className="brand" onClick={() => navigate(hrefs.tab('list'))}>
+        <button className="brand" onClick={() => navigate(hrefs.tab('home'))}>
           🍱 Queueless
         </button>
       </header>
@@ -132,6 +133,8 @@ export default function App() {
 
       <main>
         {showActive && <ActiveOrders myOrders={myOrders} onSelectOrder={openOrder} />}
+        {route.name === 'tab' && route.tab === 'home' && <HomePage />}
+        {route.name === 'top10' && <Top10Page kind={route.kind} />}
         {route.name === 'tab' && (route.tab === 'list' || route.tab === 'map') && (
           <StoreList view={route.tab} onSelectStore={(storeId) => navigate(hrefs.store(storeId, route.tab))} />
         )}
