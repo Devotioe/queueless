@@ -191,6 +191,32 @@ def queue_wait_minutes(orders: list[Order], basis: dict[int, float], fallback: f
     return sum(remaining_prep_minutes(o, basis, fallback) for o in orders)
 
 
+PAST_AVG_MIN_SAMPLES = 3
+
+
+def past_avg_wait_min(session: Session, store_id: int) -> int | None:
+    """
+    這家店「過去平均」實際等待分鐘：近 30 天已做好的訂單，從下單（created_at）到做好（ready_at）的平均，四捨五入。
+    學生實際等的是「下單到可以取餐」，所以從下單算起（含排隊），不是只算製餐時間。
+    超過 3 小時或不是正數的異常值略過；有效訂單少於 3 張就回傳 None（學生端不顯示）。
+    """
+    since = utc_now() - timedelta(days=PREP_AVERAGE_DAYS)
+    rows = session.exec(
+        select(Order.created_at, Order.ready_at)
+        .where(Order.store_id == store_id)
+        .where(Order.ready_at.is_not(None))
+        .where(Order.ready_at >= since)
+    ).all()
+    values = []
+    for created, ready in rows:
+        minutes = (as_utc(ready) - as_utc(created)).total_seconds() / 60
+        if 0 < minutes <= 180:
+            values.append(minutes)
+    if len(values) < PAST_AVG_MIN_SAMPLES:
+        return None
+    return round(sum(values) / len(values))
+
+
 def store_to_read(session: Session, store: Store) -> StoreRead:
     """
     把資料庫裡的 Store 轉成 StoreRead。
@@ -215,6 +241,7 @@ def store_to_read(session: Session, store: Store) -> StoreRead:
         is_open=store.is_open,
         estimated_wait_minutes=system,
         actual_avg_wait_minutes=actual,
+        past_avg_wait_min=past_avg_wait_min(session, store.id),
         crowd_level=crowd_level(system),
         active_order_count=len(orders),
         rating=store.rating,

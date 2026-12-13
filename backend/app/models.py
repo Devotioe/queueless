@@ -270,6 +270,8 @@ class StoreRead(SQLModel):
     estimated_wait_minutes: int
     # 過去實際平均 = 同樣的加總，但用品項近 30 天實際平均出餐時間
     actual_avg_wait_minutes: int
+    # 過去平均：這家店近 30 天已完成訂單「下單 → 做好」實際花的平均分鐘（四捨五入）；資料不足（少於 3 張）= None
+    past_avg_wait_min: int | None = None
     crowd_level: CrowdLevel
     active_order_count: int  # 還沒做好的訂單（已下單 + 製作中），線上 + 櫃台
     # Google 地圖星等快照（不是即時資料）；None = 沒有資料

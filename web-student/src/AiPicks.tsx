@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import PastAvg from './PastAvg'
 import { AI_QUERY_MAX, getAiRecommendations, type AiPick, type AiRecommendations } from './api'
 import { useAuth } from './auth'
-import { useI18n } from './i18n'
+import { useI18n, type Lang } from './i18n'
 
 // 「AI 幫你挑」：後端先用規則式打分選出候選店家，再請 OpenAI 重排並寫理由（見 backend/app/ai_recommend.py）。
 // 沒有 key、逾時或出錯時，後端會回規則式結果（ai_used = false），這裡就顯示「規則推薦」標籤和一般的規則理由，不會壞掉。
@@ -10,7 +11,7 @@ interface Props {
   coords: { lat: number; lng: number } | null
   hour: number | undefined
   distance: (m: number) => string
-  ruleReason: (pick: AiPick) => string
+  ruleReason: (pick: AiPick, inLang?: Lang) => string
   onSelectStore: (storeId: number) => void
 }
 
@@ -81,6 +82,9 @@ export default function AiPicks({ coords, hour, distance, ruleReason, onSelectSt
 
   const chips = [t('ai.chip1'), t('ai.chip2'), t('ai.chip3'), t('ai.chip4')]
   const aiUsed = data?.ai_used === true
+  // 回答語言：後端依輸入文字判斷（英文輸入 → 英文回答）。fallback 的規則式文字也跟著這個語言。
+  const replyLang: Lang | undefined = data?.reply_lang === 'en' || data?.reply_lang === 'zh-TW' ? data.reply_lang : undefined
+  const tr = (key: Parameters<typeof t>[0], vars?: Record<string, string | number>) => t(key, vars, replyLang)
 
   return (
     <section className="ai-card" data-ai-used={data ? String(aiUsed) : 'pending'}>
@@ -139,8 +143,8 @@ export default function AiPicks({ coords, hour, distance, ruleReason, onSelectSt
       {!loading && data && (
         <>
           {aiUsed && data.summary && <p className="ai-summary">{data.summary}</p>}
-          {!aiUsed && data.query && data.picks.length > 0 && <p className="muted small">{t('ai.fallbackQuery')}</p>}
-          {data.picks.length === 0 && <p className="muted small">{t('ai.none')}</p>}
+          {!aiUsed && data.query && data.picks.length > 0 && <p className="muted small">{tr('ai.fallbackQuery')}</p>}
+          {data.picks.length === 0 && <p className="muted small">{tr('ai.none')}</p>}
           {data.picks.map((p) => {
             const s = p.store
             return (
@@ -151,8 +155,11 @@ export default function AiPicks({ coords, hour, distance, ruleReason, onSelectSt
                     <strong>{s.name}</strong>
                     <span className="tag">{s.category}</span>
                   </div>
-                  <span className={'wait wait-' + s.crowd_level}>
-                    {s.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: s.estimated_wait_minutes })}
+                  <span className="wait-col">
+                    <span className={'wait wait-' + s.crowd_level}>
+                      {s.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: s.estimated_wait_minutes })}
+                    </span>
+                    <PastAvg store={s} />
                   </span>
                 </div>
                 <div className="muted small">📍 {s.building} · {distance(p.distance_m)}</div>
@@ -165,7 +172,7 @@ export default function AiPicks({ coords, hour, distance, ruleReason, onSelectSt
                 )}
                 <div className={aiUsed ? 'rec-reason ai-reason' : 'rec-reason'}>
                   <Sparkle />
-                  <span>{aiUsed && p.ai_reason ? p.ai_reason : ruleReason(p)}</span>
+                  <span>{aiUsed && p.ai_reason ? p.ai_reason : ruleReason(p, replyLang)}</span>
                 </div>
               </button>
             )

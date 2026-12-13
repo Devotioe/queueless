@@ -1,6 +1,7 @@
 import RatingBadge from './RatingBadge'
 import { useCallback, useEffect, useState } from 'react'
 import OrderSection from './OrderSection'
+import PastAvg from './PastAvg'
 import { formatNumber, getStore, type Order, type StoreDetail } from './api'
 import HoursCard from './HoursCard'
 import { hoursLine, nextOpenText, stateLabel } from './hours'
@@ -55,6 +56,7 @@ export default function StoreDetailPage({ storeId, onBack, onOrdered }: Props) {
                 <div className="big">
                   {store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMinutes', { n: store.estimated_wait_minutes })}
                 </div>
+                <PastAvg store={store} />
                 <div>
                   {t(`crowd.${store.crowd_level}`)}・
                   {store.active_order_count > 0

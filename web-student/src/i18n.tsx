@@ -196,6 +196,7 @@ const zh = {
   cartKept: '購物車的餐點先幫你留著。',
   closingSoonOrder: '{time} 打烊（剩 {n} 分鐘）。預計做不完的訂單會被擋下，建議現在就下單。',
   weeklyHours: '🕒 營業時間',
+  pastAvg: '過去平均 約 {n} 分鐘',
   hoursVerified: '✓ 已查證',
   hoursEstimated: '估計值',
   hoursSource: '來源',
@@ -527,6 +528,7 @@ const en: Record<Key, string> = {
   cartKept: 'Your cart is saved.',
   closingSoonOrder: 'Closes at {time} ({n} min left). Orders that cannot be finished before closing are declined, so order now.',
   weeklyHours: '🕒 Opening hours',
+  pastAvg: 'Past avg ~{n} min',
   hoursVerified: '✓ Verified',
   hoursEstimated: 'Estimated',
   hoursSource: 'Source',
@@ -718,7 +720,7 @@ function initialLang(): Lang {
 interface I18n {
   lang: Lang
   setLang: (lang: Lang) => void
-  t: (key: Key, vars?: Record<string, string | number>) => string
+  t: (key: Key, vars?: Record<string, string | number>, inLang?: Lang) => string
   tError: (message: string) => string
 }
 
@@ -730,8 +732,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(LANG_KEY, lang)
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant-TW'
   }, [lang])
-  const t = (key: Key, vars?: Record<string, string | number>) => {
-    let text = DICTS[lang][key] ?? key
+  const t = (key: Key, vars?: Record<string, string | number>, inLang?: Lang) => {
+    let text = DICTS[inLang ?? lang][key] ?? key
     for (const [k, v] of Object.entries(vars ?? {})) text = text.split(`{${k}}`).join(String(v))
     return text
   }

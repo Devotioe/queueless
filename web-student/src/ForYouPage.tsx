@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import PastAvg from './PastAvg'
+import type { Lang } from './i18n'
 import { getRecommendations, normalizePhone, type AiPick, type RecItem, type RecRowKey, type Recommendations } from './api'
 import AiPicks, { Sparkle } from './AiPicks'
 import { useAuth } from './auth'
@@ -88,16 +90,22 @@ export default function ForYouPage({ phone, onSelectStore }: Props) {
 
   const distance = (m: number) => (m < 1000 ? t('distM', { n: Math.max(10, Math.round(m / 10) * 10) }) : t('distKm', { n: (m / 1000).toFixed(1) }))
 
-  const reasonOf = (reason: RecItem['reason'], storeName: string) => {
+  // inLang：AI 卡片在學生用英文輸入時要用英文顯示 fallback 文字（其他地方不傳 = 畫面語言）
+  const reasonOf = (reason: RecItem['reason'], storeName: string, inLang?: Lang) => {
     const { code, params } = reason
     const base = { ...params, store: storeName }
-    if (code === 'no_wait' && params.meal) return t('rec.reason.no_wait_meal', { ...base, meal: t(`meal.${params.meal as 'morning'}`) })
-    return t(`rec.reason.${code}`, base)
+    if (code === 'no_wait' && params.meal)
+      return t('rec.reason.no_wait_meal', { ...base, meal: t(`meal.${params.meal as 'morning'}`, undefined, inLang) }, inLang)
+    return t(`rec.reason.${code}`, base, inLang)
   }
   const reasonText = (item: RecItem) => reasonOf(item.reason, item.store.name)
   // AI 不能用時（fallback）顯示規則式理由；自由文字放寬候選池時，有些店沒有規則式理由，就只說現在的等待
-  const aiRuleReason = (p: AiPick) =>
-    p.reason ? reasonOf(p.reason, p.store.name) : p.store.estimated_wait_minutes === 0 ? t('noWait') : t('ai.ruleWait', { n: p.store.estimated_wait_minutes })
+  const aiRuleReason = (p: AiPick, inLang?: Lang) =>
+    p.reason
+      ? reasonOf(p.reason, p.store.name, inLang)
+      : p.store.estimated_wait_minutes === 0
+        ? t('noWait', undefined, inLang)
+        : t('ai.ruleWait', { n: p.store.estimated_wait_minutes }, inLang)
 
   const profile = data?.profile
   const likes = profile ? [...profile.top_items, ...profile.top_categories.slice(0, 1)].join('、') : ''
@@ -166,8 +174,11 @@ export default function ForYouPage({ phone, onSelectStore }: Props) {
                     <strong>{s.name}</strong>
                     <span className="tag">{s.category}</span>
                   </div>
-                  <span className={`wait wait-${s.crowd_level}`}>
-                    {s.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: s.estimated_wait_minutes })}
+                  <span className="wait-col">
+                    <span className={`wait wait-${s.crowd_level}`}>
+                      {s.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: s.estimated_wait_minutes })}
+                    </span>
+                    <PastAvg store={s} />
                   </span>
                 </div>
                 <div className="muted small">📍 {s.building} · {distance(item.distance_m)}</div>

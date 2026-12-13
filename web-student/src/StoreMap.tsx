@@ -1,4 +1,5 @@
 // StoreMap.tsx —— 學生端「地圖」：Leaflet 負責標記與 popup，底圖是 OpenFreeMap 的向量地圖（MapLibre GL 繪製，免費、不用 API key）。
+import { pastAvgHtml } from './PastAvg'
 // 標記顏色 = 紅綠燈（綠 / 黃 / 紅），休息中是灰色。
 // 同一棟樓、座標一樣的店（安九食堂 ×3、集英樓 ×2），或在目前縮放下會疊在一起的店，
 // 會合成一個「多色標記」，點開的 popup 會列出每一家店，各自有「看菜單・點餐」按鈕。
@@ -339,6 +340,7 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
                 s.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMinutes', { n: s.estimated_wait_minutes }),
               )}</span>`
           const crowd = s.open_now ? `・${escapeHtml(t(`crowd.${s.crowd_level}`))}` : ''
+          const pastAvg = pastAvgHtml(s, t, escapeHtml)
           const rating = ratingText(s)
           const ratingHtml = rating
             ? ` <span class="rating-badge" title="${escapeHtml(t('ratingTitle', { date: s.ratings_as_of ?? '' }))}">${escapeHtml(rating)}</span>`
@@ -348,6 +350,7 @@ export default function StoreMap({ stores, onSelectStore }: Props) {
               <span class="name-line"><i class="dot dot-${st}"></i><strong>${escapeHtml(s.name)}</strong></span>
               ${wait}
             </div>
+            ${pastAvg}
             <div class="muted small map-popup-sub">📍 ${escapeHtml(s.building)}${crowd}${ratingHtml}</div>
             ${s.has_hours ? `<div class="muted small map-popup-hours">🕒 ${escapeHtml(hoursLine(s, t))}</div>` : ''}
             <button type="button" class="map-popup-btn" data-store-id="${s.id}">${escapeHtml(t('mapOrder'))} →</button>

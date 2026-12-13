@@ -1,3 +1,4 @@
+import PastAvg from './PastAvg'
 import RatingBadge from './RatingBadge'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { getCategories, getStores, type CrowdLevel, type Store } from './api'
@@ -105,8 +106,11 @@ export default function StoreList({ view: homeView, onSelectStore }: Props) {
               <RatingBadge store={store} />
             </div>
             {store.open_now ? (
-              <span className={`wait wait-${store.crowd_level}`}>
-                {store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: store.estimated_wait_minutes })}
+              <span className="wait-col">
+                <span className={`wait wait-${store.crowd_level}`}>
+                  {store.estimated_wait_minutes === 0 ? t('noWait') : t('aboutMin', { n: store.estimated_wait_minutes })}
+                </span>
+                <PastAvg store={store} />
               </span>
             ) : (
               <span className="badge closed">{stateLabel(store, t)}</span>
